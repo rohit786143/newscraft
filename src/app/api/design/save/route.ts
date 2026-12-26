@@ -8,16 +8,16 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     let { userId, designData } = body;
 
-    // Fallback: extract userId from authenticated session cookie if not passed directly
-    if (!userId) {
-      const sessionCookie = req.cookies.get('presscraft_session')?.value;
-      if (sessionCookie) {
-        try {
-          const sessionData = JSON.parse(Buffer.from(sessionCookie, 'base64').toString('utf-8'));
-          userId = sessionData?.id || sessionData?.username;
-        } catch {
-          // Ignore parse error
+    // Always prioritize authenticated session cookie userId to prevent cross-account overwrites
+    const sessionCookie = req.cookies.get('presscraft_session')?.value;
+    if (sessionCookie) {
+      try {
+        const sessionData = JSON.parse(Buffer.from(sessionCookie, 'base64').toString('utf-8'));
+        if (sessionData?.id || sessionData?.username) {
+          userId = sessionData.id || sessionData.username;
         }
+      } catch {
+        // Ignore parse error
       }
     }
 

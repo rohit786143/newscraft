@@ -13,19 +13,19 @@ const noCacheHeaders = {
 
 export async function GET(req: NextRequest) {
   try {
-    let userId = req.nextUrl.searchParams.get('userId');
-
-    // Fallback: extract userId from authenticated session cookie if not passed in query
-    if (!userId) {
-      const sessionCookie = req.cookies.get('presscraft_session')?.value;
-      if (sessionCookie) {
-        try {
-          const sessionData = JSON.parse(Buffer.from(sessionCookie, 'base64').toString('utf-8'));
-          userId = sessionData?.id || sessionData?.username;
-        } catch {
-          // Ignore parse error
-        }
+    // Always prioritize authenticated session cookie userId to guarantee strict per-user isolation
+    let userId: string | null = null;
+    const sessionCookie = req.cookies.get('presscraft_session')?.value;
+    if (sessionCookie) {
+      try {
+        const sessionData = JSON.parse(Buffer.from(sessionCookie, 'base64').toString('utf-8'));
+        userId = sessionData?.id || sessionData?.username || null;
+      } catch {
+        // Ignore parse error
       }
+    }
+    if (!userId) {
+      userId = req.nextUrl.searchParams.get('userId');
     }
 
     if (!userId) {

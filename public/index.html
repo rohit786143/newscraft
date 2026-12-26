@@ -3929,16 +3929,43 @@
     let cloudSyncTimeout = null;
     let hasCloudSyncCompleted = false;
 
+    function getCurrentUserId() {
+      return (typeof currentAuthUser !== 'undefined' && currentAuthUser)
+        ? String(currentAuthUser.id || currentAuthUser.username || '').trim()
+        : '';
+    }
+
+    function getUserStudioStorageKey(explicitUid) {
+      const uid = explicitUid || getCurrentUserId();
+      return uid ? `presscraft_studioState_v3_${uid}` : null;
+    }
+
+    function buildFreshUserStudioState(user) {
+      const fresh = JSON.parse(JSON.stringify(defaultStudioState));
+      if (user && user.newspaperName) {
+        fresh.paperMeta.title = user.newspaperName;
+      }
+      fresh.paperMeta.customHeaderImage = '';
+      fresh.paperMeta.headerLogo = '';
+      return fresh;
+    }
+
     function autoSave() {
       // Prevent race conditions: do not auto-save stale local state back to database before initial cloud load finishes
       if (!hasCloudSyncCompleted) {
         return;
       }
 
+      const activeUid = getCurrentUserId();
+      const storageKey = getUserStudioStorageKey(activeUid);
+      if (!activeUid || !storageKey) {
+        return;
+      }
+
       if (autoSaveTimeout) clearTimeout(autoSaveTimeout);
       autoSaveTimeout = setTimeout(() => {
         try {
-          localStorage.setItem('presscraft_studioState_v3', JSON.stringify(studioState));
+          localStorage.setItem(storageKey, JSON.stringify(studioState));
           const badge = document.getElementById('autoSaveBadge');
           const txt = document.getElementById('autoSaveText');
           if (badge && txt) {
@@ -3951,16 +3978,18 @@
         // Cross-Device Hostinger MySQL Cloud Sync (Debounced 1.2s)
         if (cloudSyncTimeout) clearTimeout(cloudSyncTimeout);
         cloudSyncTimeout = setTimeout(() => {
-          if (typeof saveDesignToCloud === 'function' && typeof currentAuthUser !== 'undefined' && currentAuthUser) {
+          if (typeof saveDesignToCloud === 'function' && getCurrentUserId() === activeUid) {
             saveDesignToCloud(studioState);
           }
         }, 1200);
       }, 250);
     }
 
-    function loadSavedData() {
+    function loadSavedData(explicitUid) {
       try {
-        const saved = localStorage.getItem('presscraft_studioState_v3');
+        const storageKey = getUserStudioStorageKey(explicitUid);
+        if (!storageKey) return false;
+        const saved = localStorage.getItem(storageKey);
         if (saved) {
           const parsed = JSON.parse(saved);
           if (parsed && parsed.pages && Array.isArray(parsed.pages) && parsed.pages.length > 0) {
@@ -3996,11 +4025,13 @@
             studioState.paperMeta = Object.assign({}, defaultStudioState.paperMeta, parsed.paperMeta || {});
             if (!studioState.paperMeta.subHeaderStyle) studioState.paperMeta.subHeaderStyle = 'broadsheet-classic';
             if (studioState.paperMeta.customSubHeaderHeight === undefined) studioState.paperMeta.customSubHeaderHeight = 32;
+            return true;
           }
         }
       } catch (e) {
         console.warn('Error loading studio state:', e);
       }
+      return false;
     }
 
     // MULTI-PAGE MANAGEMENT FUNCTIONS
@@ -8355,60 +8386,6 @@
             <!-- Caption 2 -->
             <div>
               <label class="text-slate-300 text-[10px] font-semibold block mb-1">फ़ोटो 2 कैप्शन (Caption 2):</label>
-              <input type="text" value="${escapeHtmlForAttr(sec.caption2 || '')}" oninput="updateModalSectionField('caption2', this.value)" placeholder="फोटो 2: विवरण व संदर्भ..." class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-medium text-xs focus:border-indigo-500 outline-none">
-            </div>
-
-            <!-- Height for Image 2 -->
-            <div>
-              <div class="flex justify-between items-center mb-1">
-                <label class="text-slate-400 text-[10px] font-semibold">फ़ोटो 2 ऊंचाई (Height):</label>
-                <span class="text-indigo-400 font-mono font-bold text-[10px]">${sec.image2Height || 180}px</span>
-              </div>
-              <input type="range" min="60" max="400" step="10" value="${sec.image2Height || 180}" oninput="updateModalSectionField('image2Height', parseInt(this.value, 10), true)" class="w-full accent-indigo-500 h-1.5 rounded cursor-pointer">
-            </div>
-          </div>
-
-          <!-- COLUMN 3 PHOTO (PHOTO FOR COL 3 TOP) -->
-          <div class="pt-3 border-t-2 border-emerald-500/40 bg-slate-950/70 p-3 rounded-xl border border-slate-800 space-y-3">
-            <div class="flex items-center justify-between pb-1.5 border-b border-slate-800">
-              <div class="flex items-center gap-1.5">
-                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span class="font-bold text-emerald-400 text-xs">📸 तीसरी फ़ोटो (कॉलम 3 टॉप)</span>
-              </div>
-              <div class="flex items-center gap-1.5">
-                <input type="file" id="modalImg3UploadInput" accept="image/*" onchange="handleModalImage3Upload(this)" class="hidden">
-                <button type="button" onclick="document.getElementById('modalImg3UploadInput').click()" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded text-[11px] shadow transition flex items-center gap-1 cursor-pointer">
-                  <i class="fa-solid fa-cloud-arrow-up text-[10px]"></i> <span>📁 फ़ोटो 3 अपलोड</span>
-                </button>
-                ${sec.image3 ? `
-                  <button type="button" onclick="removeModalImage3()" class="px-2 py-1 bg-red-950/80 hover:bg-red-800 text-red-300 hover:text-white rounded text-[10.5px] border border-red-800 transition cursor-pointer" title="फ़ोटो 3 हटाएं">
-                    ✕ हटाएं
-                  </button>
-                ` : ''}
-              </div>
-            </div>
-
-            <!-- Image 3 URL -->
-            <div>
-              <label class="text-slate-300 text-[10px] font-semibold block mb-1">फ़ोटो 3 वेब लिंक (Image 3 URL):</label>
-              <input type="text" value="${escapeHtmlForAttr(sec.image3 || '')}" oninput="updateModalSectionField('image3', this.value, true)" placeholder="https://..." class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono text-xs focus:border-emerald-500 outline-none">
-            </div>
-
-            <!-- Caption 3 -->
-            <div>
-              <label class="text-slate-300 text-[10px] font-semibold block mb-1">फ़ोटो 3 कैप्शन (Caption 3):</label>
-              <input type="text" value="${escapeHtmlForAttr(sec.caption3 || '')}" oninput="updateModalSectionField('caption3', this.value)" placeholder="फोटो 3: विवरण व संदर्भ..." class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-medium text-xs focus:border-emerald-500 outline-none">
-            </div>
-
-            <!-- Height for Image 3 -->
-            <div>
-              <div class="flex justify-between items-center mb-1">
-                <label class="text-slate-400 text-[10px] font-semibold">फ़ोटो 3 ऊंचाई (Height):</label>
-                <span class="text-emerald-400 font-mono font-bold text-[10px]">${sec.image3Height || 180}px</span>
-              </div>
-              <input type="range" min="60" max="400" step="10" value="${sec.image3Height || 180}" oninput="updateModalSectionField('image3Height', parseInt(this.value, 10), true)" class="w-full accent-emerald-500 h-1.5 rounded cursor-pointer">
-            </div>
-          </div>
         </div>
       `;
     }
@@ -10828,7 +10805,7 @@
     let currentAuthUser = null;
 
     async function saveDesignToCloud(designData) {
-      const userId = currentAuthUser?.id || currentAuthUser?.username || 'usr-demo';
+      const userId = getCurrentUserId();
       if (!userId) return false;
 
       try {
@@ -10963,8 +10940,26 @@
             }
           }
 
-          // Prioritize loading latest cross-device saved design from Hostinger MySQL
-          await loadDesignFromCloud();
+          // Purge legacy shared global localStorage key so designs can never leak across user accounts
+          try { localStorage.removeItem('presscraft_studioState_v3'); } catch (e) { }
+
+          // 1. Prioritize loading this specific user's saved design from Hostinger MySQL
+          const loadedCloud = await loadDesignFromCloud();
+          if (!loadedCloud) {
+            // 2. If no cloud design exists yet for this user, load ONLY this user's own localStorage or start fresh
+            const loadedOwnLocal = loadSavedData(u.id || u.username);
+            if (!loadedOwnLocal) {
+              studioState = buildFreshUserStudioState(u);
+            }
+            applyPageSizeStyles(studioState.paperMeta.pageSize || '11x17');
+            updatePageSelectorsUI();
+            renderPagesList();
+            renderSidebarSections();
+            syncHeaderUIFromState();
+            syncCustomHeaderUI();
+            renderActiveCanvasPage();
+            setZoom('fit');
+          }
         } else {
           hasCloudSyncCompleted = true;
           if (data && (data.code === 'DEVICE_NOT_REGISTERED' || data.code === 'BLOCKED' || data.code === 'EXPIRED')) {
@@ -11073,18 +11068,22 @@
       });
     }
 
-    // Retrieve all projects from IndexedDB
+    // Retrieve all projects from IndexedDB (strictly isolated per logged-in user)
     async function dbGetAllProjects() {
       const db = dbInstance || await initIndexedDB();
       if (!db) return [];
 
+      const activeUid = getCurrentUserId();
       return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readonly');
         const store = tx.objectStore(STORE_NAME);
         const req = store.getAll();
 
         req.onsuccess = () => {
-          const list = req.result || [];
+          let list = req.result || [];
+          if (activeUid) {
+            list = list.filter(p => p && (p.userId === activeUid || (!p.userId && activeUid === 'usr-demo')));
+          }
           list.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
           resolve(list);
         };
@@ -11107,10 +11106,15 @@
       });
     }
 
-    // Save or update project in IndexedDB
+    // Save or update project in IndexedDB (tagged with current userId for strict isolation)
     async function dbSaveProject(project) {
       const db = dbInstance || await initIndexedDB();
       if (!db) return project;
+
+      const activeUid = getCurrentUserId();
+      if (activeUid && project && typeof project === 'object') {
+        project.userId = activeUid;
+      }
 
       return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -11470,9 +11474,12 @@
 
       studioState = hydrated;
 
-      // IMMEDIATELY OVERWRITE LOCAL STORAGE WITH FRESH CLOUD STATE
+      // IMMEDIATELY OVERWRITE THIS USER'S PER-USER LOCAL STORAGE WITH FRESH CLOUD STATE
       try {
-        localStorage.setItem('presscraft_studioState_v3', JSON.stringify(hydrated));
+        const storageKey = getUserStudioStorageKey();
+        if (storageKey) {
+          localStorage.setItem(storageKey, JSON.stringify(hydrated));
+        }
       } catch (e) {
         console.warn('LocalStorage overwrite warning:', e);
       }
@@ -12121,28 +12128,33 @@
       }
     });
 
-    // INITIALIZATION
+    // INITIALIZATION (Authenticate & isolate per-user state BEFORE loading/saving any design)
     window.addEventListener('DOMContentLoaded', async () => {
       await initIndexedDB();
-      loadSavedData();
-      applyPageSizeStyles(studioState.paperMeta.pageSize || '11x17');
-      updatePageSelectorsUI();
-      renderPagesList();
-      renderSidebarSections();
-      syncHeaderUIFromState();
-      syncCustomHeaderUI();
-      renderActiveCanvasPage();
 
       if (window.innerWidth < 768) {
         closeSidebar();
       }
 
-      setZoom('fit');
-      fetchLiveWeather();
+      // 1. Identify logged-in / impersonated user and load ONLY their own cloud/local design
       await checkUserSessionAndSyncUI();
+
+      // 2. Fallback initial render if unauthenticated preview
+      if (!currentAuthUser) {
+        applyPageSizeStyles(studioState.paperMeta.pageSize || '11x17');
+        updatePageSelectorsUI();
+        renderPagesList();
+        renderSidebarSections();
+        syncHeaderUIFromState();
+        syncCustomHeaderUI();
+        renderActiveCanvasPage();
+        setZoom('fit');
+      }
+
       updateProjectCountBadge();
       loadCuttingState();
       renderCuttingCanvas();
+      fetchLiveWeather();
 
       if (document.getElementById('defaultHeadlineFontSelect') && studioState.paperMeta.defaultHeadlineFont) {
         document.getElementById('defaultHeadlineFontSelect').value = studioState.paperMeta.defaultHeadlineFont;
