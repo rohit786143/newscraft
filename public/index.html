@@ -120,14 +120,27 @@
       widows: 1 !important;
     }
 
-    /* Continuing paragraph split across column break (Col 2 Top / Col 3 Top / Per-Col Bullets):
-       keep text-align-last: left so justifyContColLastLine's exact binary-search word-spacing always stretches the last line to 0.5px of the right edge
-       (avoids Chromium's inconsistent text-align-last: justify inside multi-column layouts) */
+    /* Continuing paragraph split across column break (Col 2 Top / Col 3 Top / Per-Col Bullets) */
     .story-paragraph.story-cont-col {
       text-align: justify !important;
       text-justify: inter-word !important;
-      text-align-last: left !important;
+      text-align-last: justify !important;
       margin-bottom: 0 !important;
+    }
+
+    /* Exact 100% edge-to-edge Flexbox last-line row right before a Col 2 / Col 3 anchor (immune to Chrome multicol text-align-last quirks) */
+    .story-paragraph.cont-last-line-p {
+      display: flex !important;
+      justify-content: space-between !important;
+      align-items: baseline !important;
+      width: 100% !important;
+      text-indent: 0 !important;
+      margin-top: 0 !important;
+      margin-bottom: 0 !important;
+      padding: 0 !important;
+      white-space: nowrap !important;
+      break-inside: avoid !important;
+      -webkit-column-break-inside: avoid !important;
     }
 
     .story-paragraph+.story-paragraph {
@@ -6066,8 +6079,8 @@
         return Math.floor((left + 2) / (unscaledColW + gutter * 0.5));
       };
 
-      // Exact edge-to-edge last-line justifier for the continuing paragraph right before a Col 2 / Col 3 anchor.
-      // Works reliably even on fragmented multi-column <p> and beside floats where Chromium ignores text-align-last: justify.
+      // Exact 100% edge-to-edge Flexbox last-line justifier for the continuing paragraph right before a Col 2 / Col 3 anchor.
+      // Extracts the exact words on the last visual line into a CSS Flexbox space-between row (0.0px right-edge gap guaranteed at any zoom/font!).
       const justifyContColLastLine = (anchorEl, targetColIdx) => {
         if (!anchorEl) return;
         const p = anchorEl.previousElementSibling;
@@ -6090,7 +6103,6 @@
         const text = textNode.nodeValue;
         const range = document.createRange();
         const colR = beforeMeas.colR;
-        const scaleX = beforeMeas.scaleX;
         const scaleY = beforeMeas.scaleY;
 
         // Collect all word start/end offsets in this text node
@@ -6102,7 +6114,7 @@
         }
         if (wordMatches.length < 2) return;
 
-        // Measure the ENTIRE last word (immune to Devanagari combining matras like े, ी, ा, ं)
+        // Measure the ENTIRE last word to locate the last visual line's Y coordinate
         const lastWord = wordMatches[wordMatches.length - 1];
         range.setStart(textNode, lastWord.start);
         range.setEnd(textNode, lastWord.end);
@@ -6110,11 +6122,9 @@
         if (!endRects.length) return;
         const lastWordRect = endRects[endRects.length - 1];
         const lastLineTop = (lastWordRect.top - colR.top) / scaleY;
-        const lastCharRight = (lastWordRect.right - colR.left) / scaleX;
 
-        // Walk backward across words to find the first word on the last line AND the exact right edge of the line directly above it
+        // Walk backward across words to find the first word on this last visual line
         let firstWordIdxOnLastLine = wordMatches.length - 1;
-        let prevLineRight = 0;
         for (let wi = wordMatches.length - 1; wi >= 0; wi--) {
           const wm = wordMatches[wi];
           range.setStart(textNode, wm.start);
@@ -6126,88 +6136,38 @@
           if (Math.abs(rTop - lastLineTop) <= 4.5) {
             firstWordIdxOnLastLine = wi;
           } else {
-            // This word is the last word of the justified line directly above -> ground-truth column right edge!
-            prevLineRight = (r.right - colR.left) / scaleX;
             break;
           }
         }
 
-        const formulaColRight = targetColIdx * (unscaledColW + gutter) + unscaledColW;
-        const targetColRight = (prevLineRight > formulaColRight - 8 && prevLineRight < formulaColRight + 8)
-          ? prevLineRight
-          : formulaColRight;
-        const visualGap = targetColRight - lastCharRight;
-        // Already visually touching the right edge (<= 2.0px)? Nothing to do!
-        if (visualGap <= 2.0) return;
-
         const lineStartIdx = wordMatches[firstWordIdxOnLastLine].start;
-        const lastLineRaw = text.slice(lineStartIdx).trimEnd();
+        const prefixText = text.slice(0, lineStartIdx).trimEnd();
+        const lastLineRaw = text.slice(lineStartIdx).trim();
         const lastLineWords = lastLineRaw.split(/\s+/).filter(Boolean);
-        if (lastLineWords.length < 2) return;
+        // Need at least 2 words on the last line and remaining prefix text above it
+        if (lastLineWords.length < 2 || !prefixText) return;
 
-        // Switch paragraph to ws-justified (text-align-last: left) so Chrome 100% honors exact word-spacing on the last line
-        const baseWs = parseFloat(p.style.wordSpacing) || 0;
-        const spaces = lastLineWords.length - 1;
-        const savedHTML = p.innerHTML;
-        const prefixText = text.slice(0, lineStartIdx);
-
-        p.classList.add('ws-justified');
-        const wsSpan = document.createElement('span');
-        wsSpan.className = 'cont-last-line';
-        wsSpan.textContent = lastLineRaw;
+        const savedNodeVal = textNode.nodeValue;
         textNode.nodeValue = prefixText;
-        p.insertBefore(wsSpan, textNode.nextSibling);
 
-        // Helper: check if ws keeps wsSpan on the exact same single line without wrapping or moving the anchor
-        const fitsWithoutWrap = (wsVal) => {
-          wsSpan.style.wordSpacing = `${wsVal.toFixed(2)}px`;
-          const afterMeas = getColBottoms();
-          const afterAnchorIdx = getAnchorColIdx(anchorEl, afterMeas.colR, afterMeas.scaleX);
-          const afterBottom = afterMeas.bottoms[targetColIdx] || 0;
-          if (afterAnchorIdx !== targetColIdx + 1 || afterBottom > beforeBottom + 2.5) return false;
-          // Also verify wsSpan itself did not wrap onto a 2nd line
-          const sr = wsSpan.getClientRects();
-          if (sr.length > 1) {
-            const firstTop = (sr[0].top - afterMeas.colR.top) / afterMeas.scaleY;
-            const lastTop = (sr[sr.length - 1].top - afterMeas.colR.top) / afterMeas.scaleY;
-            if (Math.abs(lastTop - firstTop) > 4.5) return false;
-          }
-          return true;
-        };
+        const rowP = document.createElement('p');
+        rowP.className = 'story-paragraph cont-last-line-p';
+        rowP.style.cssText = p.style.cssText;
+        rowP.style.wordSpacing = '';
+        lastLineWords.forEach(w => {
+          const s = document.createElement('span');
+          s.textContent = w;
+          rowP.appendChild(s);
+        });
+        anchorEl.insertAdjacentElement('beforebegin', rowP);
 
-        // Measure natural gap under ws-justified
-        const spanTN = wsSpan.firstChild;
-        let naturalGap = visualGap;
-        if (spanTN && spanTN.nodeType === 3) {
-          const lastSpace = spanTN.nodeValue.lastIndexOf(' ');
-          range.setStart(spanTN, lastSpace >= 0 ? lastSpace + 1 : 0);
-          range.setEnd(spanTN, spanTN.nodeValue.length);
-          const sr = range.getClientRects();
-          if (sr.length) {
-            const curRight = (sr[sr.length - 1].right - colR.left) / scaleX;
-            naturalGap = Math.max(0, targetColRight - curRight);
-          }
-        }
-
-        // 7-step binary search for the EXACT maximum word-spacing that reaches targetColRight without wrapping
-        let lo = baseWs;
-        let hi = baseWs + (naturalGap + 3.0) / spaces;
-        let bestWs = lo;
-        if (fitsWithoutWrap(lo)) {
-          for (let step = 0; step < 7; step++) {
-            const mid = (lo + hi) / 2;
-            if (fitsWithoutWrap(mid)) {
-              bestWs = mid;
-              lo = mid;
-            } else {
-              hi = mid;
-            }
-          }
-          // Back off by 0.05px safety margin against sub-pixel zoom jitter
-          wsSpan.style.wordSpacing = `${Math.max(baseWs, bestWs - 0.05).toFixed(2)}px`;
-        } else {
-          p.classList.remove('ws-justified');
-          p.innerHTML = savedHTML;
+        // Safety verify: column height & anchor column index must stay intact
+        const afterMeas = getColBottoms();
+        const afterAnchorIdx = getAnchorColIdx(anchorEl, afterMeas.colR, afterMeas.scaleX);
+        const afterBottom = afterMeas.bottoms[targetColIdx] || 0;
+        if (afterAnchorIdx !== targetColIdx + 1 || afterBottom > beforeBottom + 4.5) {
+          rowP.remove();
+          textNode.nodeValue = savedNodeVal;
         }
       };
 
