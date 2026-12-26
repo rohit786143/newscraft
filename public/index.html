@@ -128,21 +128,6 @@
       margin-bottom: 0 !important;
     }
 
-    /* In Col 3 mode, the pre-anchor <p> spans Col 1 -> Col 2 (fragmented multicol block), where Chromium ignores text-align-last: justify;
-       use a zero-height inline-block ::after spacer to force 100% edge-to-edge justification on Col 2's bottom line */
-    [data-split-mode="col3"] .story-paragraph.story-cont-col {
-      margin-bottom: -1.38em !important;
-    }
-
-    [data-split-mode="col3"] .story-paragraph.story-cont-col::after {
-      content: "";
-      display: inline-block;
-      width: 100%;
-      height: 0;
-      line-height: 0;
-      font-size: 0;
-    }
-
     .story-paragraph+.story-paragraph {
       text-indent: 1.2em;
     }
@@ -6046,25 +6031,30 @@
         const scaleX = (container.offsetWidth > 0 && colR.width > 0) ? (colR.width / container.offsetWidth) : 1;
         const scaleY = (container.offsetHeight > 0 && colR.height > 0) ? (colR.height / container.offsetHeight) : scaleX;
         const bottoms = new Array(colCount).fill(0);
-        const lastLineWidths = new Array(colCount).fill(0);
+        const lastLineLeft = new Array(colCount).fill(Infinity);
+        const lastLineRight = new Array(colCount).fill(0);
         flow.querySelectorAll('.story-paragraph').forEach(p => {
           const range = document.createRange();
           range.selectNodeContents(p);
           Array.from(range.getClientRects()).forEach(r => {
             if (r.width <= 1 || r.height <= 3) return;
             const x = (r.left - colR.left) / scaleX;
+            const right = (r.right - colR.left) / scaleX;
             const b = (r.bottom - colR.top) / scaleY;
-            const w = r.width / scaleX;
             let idx = Math.floor((x + 2) / (unscaledColW + gutter * 0.5));
             idx = Math.max(0, Math.min(colCount - 1, idx));
-            if (b > bottoms[idx] + 1.5) {
+            if (b > bottoms[idx] + 4) {
               bottoms[idx] = b;
-              lastLineWidths[idx] = w;
-            } else if (Math.abs(b - bottoms[idx]) <= 1.5) {
-              lastLineWidths[idx] = Math.max(lastLineWidths[idx], w);
+              lastLineLeft[idx] = x;
+              lastLineRight[idx] = right;
+            } else if (Math.abs(b - bottoms[idx]) <= 4) {
+              if (b > bottoms[idx]) bottoms[idx] = b;
+              if (x < lastLineLeft[idx]) lastLineLeft[idx] = x;
+              if (right > lastLineRight[idx]) lastLineRight[idx] = right;
             }
           });
         });
+        const lastLineWidths = bottoms.map((b, i) => (b > 0 && lastLineRight[i] > lastLineLeft[i]) ? (lastLineRight[i] - lastLineLeft[i]) : 0);
         return { colR, scaleX, scaleY, bottoms, lastLineWidths };
       };
 
@@ -6072,6 +6062,108 @@
         const pr = el.getBoundingClientRect();
         const left = (pr.left - colR.left) / scaleX;
         return Math.floor((left + 2) / (unscaledColW + gutter * 0.5));
+      };
+
+      // Exact edge-to-edge last-line justifier for the continuing paragraph right before a Col 2 / Col 3 anchor.
+      // Works reliably even on fragmented multi-column <p> and beside floats where Chromium ignores text-align-last: justify.
+      const justifyContColLastLine = (anchorEl, targetColIdx) => {
+        if (!anchorEl) return;
+        const p = anchorEl.previousElementSibling;
+        if (!p || !p.classList || !p.classList.contains('story-cont-col')) return;
+        // Find the last non-empty text node inside p
+        let textNode = null;
+        for (let i = p.childNodes.length - 1; i >= 0; i--) {
+          const n = p.childNodes[i];
+          if (n.nodeType === 3 && n.nodeValue && n.nodeValue.trim().length > 0) {
+            textNode = n;
+            break;
+          }
+        }
+        if (!textNode) return;
+
+        const beforeMeas = getColBottoms();
+        const beforeBottom = beforeMeas.bottoms[targetColIdx] || 0;
+        const beforeWidth = beforeMeas.lastLineWidths[targetColIdx] || 0;
+        if (beforeBottom <= 0 || unscaledColW <= 0) return;
+        // Already edge-to-edge (>= 98.5%)? Nothing to do!
+        if (beforeWidth >= unscaledColW * 0.985) return;
+
+        const text = textNode.nodeValue;
+        const range = document.createRange();
+        const colR = beforeMeas.colR;
+        const scaleY = beforeMeas.scaleY;
+
+        // Locate the exact character index where the last visual line begins
+        let lineStartIdx = 0;
+        let lastLineTop = null;
+        const endPos = text.trimEnd().length;
+        if (endPos < 3) return;
+        range.setStart(textNode, Math.max(0, endPos - 1));
+        range.setEnd(textNode, endPos);
+        const endRects = range.getClientRects();
+        if (!endRects.length) return;
+        lastLineTop = (endRects[endRects.length - 1].top - colR.top) / scaleY;
+
+        // Walk backward across word boundaries to find the first character on this last line
+        const wordStarts = [];
+        const re = /\S+/g;
+        let m;
+        while ((m = re.exec(text)) !== null) {
+          wordStarts.push(m.index);
+        }
+        if (wordStarts.length < 2) return;
+
+        let firstWordIdxOnLastLine = wordStarts.length - 1;
+        for (let wi = wordStarts.length - 1; wi >= 0; wi--) {
+          const pos = wordStarts[wi];
+          range.setStart(textNode, pos);
+          range.setEnd(textNode, Math.min(text.length, pos + 1));
+          const r = range.getClientRects()[0];
+          if (!r) continue;
+          const rTop = (r.top - colR.top) / scaleY;
+          if (Math.abs(rTop - lastLineTop) <= 4) {
+            firstWordIdxOnLastLine = wi;
+          } else {
+            break;
+          }
+        }
+
+        lineStartIdx = wordStarts[firstWordIdxOnLastLine];
+        const lastLineRaw = text.slice(lineStartIdx).trimEnd();
+        const lastLineWords = lastLineRaw.split(/\s+/).filter(Boolean);
+        if (lastLineWords.length < 2) return;
+
+        // Calculate exact pixel shortage on this last line and distribute evenly across its word spaces
+        // using a plain inline <span> (zero extra height, zero column-break overflow, works beside floats & in multicol!)
+        const shortage = Math.max(0, unscaledColW - beforeWidth - 0.5);
+        if (shortage < 1.5) return;
+        const baseWs = parseFloat(p.style.wordSpacing) || 0;
+        const spaces = lastLineWords.length - 1;
+        const savedHTML = p.innerHTML;
+        const prefixText = text.slice(0, lineStartIdx);
+
+        const wsSpan = document.createElement('span');
+        wsSpan.className = 'cont-last-line';
+        wsSpan.textContent = lastLineRaw;
+        textNode.nodeValue = prefixText;
+        p.insertBefore(wsSpan, textNode.nextSibling);
+
+        // Apply exact word-spacing, backing off slightly if sub-pixel rounding wraps the last word
+        let applied = false;
+        for (const factor of [1.0, 0.94, 0.88, 0.80]) {
+          const targetWs = baseWs + (shortage * factor) / spaces;
+          wsSpan.style.wordSpacing = `${targetWs.toFixed(2)}px`;
+          const afterMeas = getColBottoms();
+          const afterAnchorIdx = getAnchorColIdx(anchorEl, afterMeas.colR, afterMeas.scaleX);
+          const afterBottom = afterMeas.bottoms[targetColIdx] || 0;
+          if (afterAnchorIdx === targetColIdx + 1 && afterBottom <= beforeBottom + 2.5) {
+            applied = true;
+            break;
+          }
+        }
+        if (!applied) {
+          p.innerHTML = savedHTML;
+        }
       };
 
       const tol = 1.5;
@@ -6146,6 +6238,8 @@
           }
         }
         applyDualSplit(bestPair.s1, bestPair.s2);
+        justifyContColLastLine(anchor2, 0);
+        justifyContColLastLine(anchor3, 1);
         return true;
       }
 
@@ -6261,7 +6355,10 @@
         setAnchorToLines(cached.targetLines);
         applySplit(cached.s, cached.wordSpacingPx || 0);
         const m = measure();
-        if (m.valid && m.diff <= sameLineTol) return true;
+        if (m.valid && m.diff <= sameLineTol) {
+          justifyContColLastLine(photo, preCount - 1);
+          return true;
+        }
       }
 
       // For a given anchor height & subtle optical word-spacing, binary search the balance boundary
@@ -6340,6 +6437,7 @@
       if (overall) {
         setAnchorToLines(overall.targetLines);
         applySplit(overall.s, overall.wordSpacingPx || 0);
+        justifyContColLastLine(photo, preCount - 1);
         broadsheetSplitCache.set(cacheKey, { s: overall.s, targetLines: overall.targetLines, wordSpacingPx: overall.wordSpacingPx || 0 });
         if (broadsheetSplitCache.size > 300) broadsheetSplitCache.delete(broadsheetSplitCache.keys().next().value);
       }
