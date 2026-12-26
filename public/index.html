@@ -128,6 +128,11 @@
       margin-bottom: 0 !important;
     }
 
+    /* When exact per-word last-line justification span is active, disable CSS text-align-last so word-spacing is 100% honored */
+    .story-paragraph.story-cont-col.ws-justified {
+      text-align-last: left !important;
+    }
+
     .story-paragraph+.story-paragraph {
       text-indent: 1.2em;
     }
@@ -6083,26 +6088,28 @@
 
         const beforeMeas = getColBottoms();
         const beforeBottom = beforeMeas.bottoms[targetColIdx] || 0;
-        const beforeWidth = beforeMeas.lastLineWidths[targetColIdx] || 0;
         if (beforeBottom <= 0 || unscaledColW <= 0) return;
-        // Already edge-to-edge (>= 98.5%)? Nothing to do!
-        if (beforeWidth >= unscaledColW * 0.985) return;
 
         const text = textNode.nodeValue;
         const range = document.createRange();
         const colR = beforeMeas.colR;
+        const scaleX = beforeMeas.scaleX;
         const scaleY = beforeMeas.scaleY;
 
-        // Locate the exact character index where the last visual line begins
-        let lineStartIdx = 0;
-        let lastLineTop = null;
+        // Measure the EXACT right edge of the last visible character against the column's right edge
         const endPos = text.trimEnd().length;
         if (endPos < 3) return;
         range.setStart(textNode, Math.max(0, endPos - 1));
         range.setEnd(textNode, endPos);
         const endRects = range.getClientRects();
         if (!endRects.length) return;
-        lastLineTop = (endRects[endRects.length - 1].top - colR.top) / scaleY;
+        const lastCharRect = endRects[endRects.length - 1];
+        const lastLineTop = (lastCharRect.top - colR.top) / scaleY;
+        const lastCharRight = (lastCharRect.right - colR.left) / scaleX;
+        const targetColRight = targetColIdx * (unscaledColW + gutter) + unscaledColW;
+        const visualGap = targetColRight - lastCharRight;
+        // Already visually touching the right edge (<= 2.5px)? Nothing to do!
+        if (visualGap <= 2.5) return;
 
         // Walk backward across word boundaries to find the first character on this last line
         const wordStarts = [];
@@ -6128,30 +6135,41 @@
           }
         }
 
-        lineStartIdx = wordStarts[firstWordIdxOnLastLine];
+        const lineStartIdx = wordStarts[firstWordIdxOnLastLine];
         const lastLineRaw = text.slice(lineStartIdx).trimEnd();
         const lastLineWords = lastLineRaw.split(/\s+/).filter(Boolean);
         if (lastLineWords.length < 2) return;
 
-        // Calculate exact pixel shortage on this last line and distribute evenly across its word spaces
-        // using a plain inline <span> (zero extra height, zero column-break overflow, works beside floats & in multicol!)
-        const shortage = Math.max(0, unscaledColW - beforeWidth - 0.5);
-        if (shortage < 1.5) return;
+        // Switch paragraph to ws-justified (text-align-last: left) so Chrome 100% honors exact word-spacing on the last line
         const baseWs = parseFloat(p.style.wordSpacing) || 0;
         const spaces = lastLineWords.length - 1;
         const savedHTML = p.innerHTML;
         const prefixText = text.slice(0, lineStartIdx);
 
+        p.classList.add('ws-justified');
         const wsSpan = document.createElement('span');
         wsSpan.className = 'cont-last-line';
         wsSpan.textContent = lastLineRaw;
         textNode.nodeValue = prefixText;
         p.insertBefore(wsSpan, textNode.nextSibling);
 
+        // Re-measure natural gap under ws-justified so shortage is 100% exact
+        const spanTN = wsSpan.firstChild;
+        let exactGap = visualGap;
+        if (spanTN && spanTN.nodeType === 3 && spanTN.nodeValue.length > 0) {
+          range.setStart(spanTN, spanTN.nodeValue.length - 1);
+          range.setEnd(spanTN, spanTN.nodeValue.length);
+          const sr = range.getClientRects();
+          if (sr.length) {
+            const curRight = (sr[sr.length - 1].right - colR.left) / scaleX;
+            exactGap = Math.max(0, targetColRight - curRight - 0.5);
+          }
+        }
+
         // Apply exact word-spacing, backing off slightly if sub-pixel rounding wraps the last word
         let applied = false;
-        for (const factor of [1.0, 0.94, 0.88, 0.80]) {
-          const targetWs = baseWs + (shortage * factor) / spaces;
+        for (const factor of [1.0, 0.96, 0.92, 0.86, 0.78]) {
+          const targetWs = baseWs + (exactGap * factor) / spaces;
           wsSpan.style.wordSpacing = `${targetWs.toFixed(2)}px`;
           const afterMeas = getColBottoms();
           const afterAnchorIdx = getAnchorColIdx(anchorEl, afterMeas.colR, afterMeas.scaleX);
@@ -6162,6 +6180,7 @@
           }
         }
         if (!applied) {
+          p.classList.remove('ws-justified');
           p.innerHTML = savedHTML;
         }
       };
