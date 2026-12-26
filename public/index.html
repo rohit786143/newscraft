@@ -5857,7 +5857,7 @@
         if (wordsSlice[i].isParaEnd || isAtSliceEnd) {
           const pText = curParaWords.join(' ');
           const isContinuingMidPara = (!isLastCol && isAtSliceEnd && !wordsSlice[i].isParaEnd);
-          const contClass = (isContinuingMidPara && align === 'justify') ? ' story-cont-col' : '';
+          const contClass = (isContinuingMidPara && align !== 'center' && align !== 'right') ? ' story-cont-col' : '';
           const pStyle = isContinuingMidPara ? contStyle : styleStr;
           if (html === '' && isFirstCol) {
             let pContent = pText;
@@ -6042,26 +6042,39 @@
 
       // Measure non-img overhead inside anchor (border, padding, caption, and any stacked bullets)
       let photoOverhead = capH;
+      let bulletBaseLines = 0;
+      let bulletRawH = 0;
       if (img) {
         const curImgH = parseFloat(img.style.height) || baseH;
         photo.style.marginBottom = '0px';
         photoOverhead = Math.max(0, (photo.offsetHeight || curImgH) - curImgH);
       } else {
+        photo.style.marginBottom = '0px';
+        bulletRawH = photo.offsetHeight || 0;
+        bulletBaseLines = Math.max(1, Math.ceil((bulletRawH + 4) / lineHeight - 0.02));
         snapBlockToLines(photo, 4);
       }
       const desiredMargin = 5;
-      const baseLines = img ? Math.max(3, Math.round((baseH + photoOverhead + desiredMargin) / lineHeight)) : 0;
+      const baseLines = img ? Math.max(3, Math.round((baseH + photoOverhead + desiredMargin) / lineHeight)) : bulletBaseLines;
 
-      const setPhotoToLines = (targetLines) => {
-        if (!img) return;
-        const targetTotal = targetLines * lineHeight;
-        const idealImgH = Math.max(45, Math.round(targetTotal - photoOverhead - desiredMargin));
-        img.style.height = `${idealImgH}px`;
-        img.style.maxHeight = `${idealImgH}px`;
-        photo.style.marginBottom = '0px';
-        const actualRaw = photo.offsetHeight || (idealImgH + photoOverhead);
-        const exactMargin = Math.max(2, targetTotal - actualRaw);
-        photo.style.marginBottom = `${exactMargin.toFixed(2)}px`;
+      const setAnchorToLines = (targetLines) => {
+        if (img) {
+          const targetTotal = targetLines * lineHeight;
+          const idealImgH = Math.max(45, Math.round(targetTotal - photoOverhead - desiredMargin));
+          img.style.height = `${idealImgH}px`;
+          img.style.maxHeight = `${idealImgH}px`;
+          photo.style.marginBottom = '0px';
+          const actualRaw = photo.offsetHeight || (idealImgH + photoOverhead);
+          const exactMargin = Math.max(2, targetTotal - actualRaw);
+          photo.style.marginBottom = `${exactMargin.toFixed(2)}px`;
+        } else {
+          // Pure bullet anchor: adjust marginBottom cleanly to exact line-height multiples so columns align AND pre-column ends on a full line
+          const targetTotal = Math.max(bulletBaseLines, targetLines) * lineHeight;
+          photo.style.marginBottom = '0px';
+          const actualRaw = photo.offsetHeight || bulletRawH;
+          const exactMargin = Math.max(4, targetTotal - actualRaw);
+          photo.style.marginBottom = `${exactMargin.toFixed(2)}px`;
+        }
       };
 
       const keepSet = new Set([...col1Blocks, photo]);
@@ -6108,14 +6121,14 @@
       // Fast path: re-apply a previously verified optimal split
       const cached = broadsheetSplitCache.get(cacheKey);
       if (cached) {
-        if (img) setPhotoToLines(cached.targetLines);
+        setAnchorToLines(cached.targetLines);
         applySplit(cached.s);
         const m = measure();
         if (m.valid && m.diff <= tol) return true;
       }
 
       // For a given anchor height, binary search the balance boundary
-      // and scan the local +/-12 word window to pick a TRUE FULL LINE-END split.
+      // and scan the local +/-14 word window to pick a TRUE FULL LINE-END split (zero trailing space).
       const searchSplitForHeight = (targetLines) => {
         let lo = 1, hi = N - 1, s0 = 1;
         while (lo <= hi) {
@@ -6124,8 +6137,8 @@
           if (measure().g <= tol) { s0 = mid; lo = mid + 1; } else { hi = mid - 1; }
         }
 
-        const winStart = Math.max(1, s0 - 12);
-        const winEnd = Math.min(N - 1, s0 + 12);
+        const winStart = Math.max(1, s0 - 14);
+        const winEnd = Math.min(N - 1, s0 + 14);
         const stats = {};
         for (let s = winStart; s <= Math.min(N - 1, winEnd + 1); s++) {
           applySplit(s);
@@ -6138,8 +6151,9 @@
           const nextSt = stats[s + 1];
           const isLineEnd = words[s - 1].isParaEnd || !nextSt || (nextSt.preTotal > st.preTotal + 2) || (nextSt.photoIdx > st.photoIdx);
           const alignErr = st.diff <= tol ? 0 : st.diff;
+          // Strongly require BOTH equal column bottoms AND a true full line-end (never a short half-empty last line)
           const score = st.valid
-            ? (alignErr * 1000 + (isLineEnd ? 0 : 100) + Math.abs(targetLines - baseLines) * 2)
+            ? (alignErr * 1000 + (isLineEnd ? 0 : 25000) + Math.abs(targetLines - baseLines) * 5)
             : (1e6 + st.diff);
           if (!bestCand || score < bestCand.score - 0.1 || (Math.abs(score - bestCand.score) <= 0.1 && s > bestCand.s)) {
             bestCand = { s, targetLines, diff: st.diff, valid: st.valid, isLineEnd, score };
@@ -6148,11 +6162,11 @@
         return bestCand;
       };
 
-      const lineOffsets = img ? [0, 1, -1, 2, -2, 3, -3] : [0];
+      const lineOffsets = img ? [0, 1, -1, 2, -2, 3, -3] : [0, 1, 2];
       let overall = null;
       for (const offset of lineOffsets) {
-        const targetLines = img ? Math.max(3, baseLines + offset) : 0;
-        if (img) setPhotoToLines(targetLines);
+        const targetLines = img ? Math.max(3, baseLines + offset) : Math.max(bulletBaseLines, baseLines + offset);
+        setAnchorToLines(targetLines);
         const cand = searchSplitForHeight(targetLines);
         if (cand && (!overall || cand.score < overall.score)) {
           overall = cand;
@@ -6163,7 +6177,7 @@
       }
 
       if (overall) {
-        if (img) setPhotoToLines(overall.targetLines);
+        setAnchorToLines(overall.targetLines);
         applySplit(overall.s);
         broadsheetSplitCache.set(cacheKey, { s: overall.s, targetLines: overall.targetLines });
         if (broadsheetSplitCache.size > 300) broadsheetSplitCache.delete(broadsheetSplitCache.keys().next().value);
