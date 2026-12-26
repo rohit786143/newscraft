@@ -6096,46 +6096,54 @@
         const scaleX = beforeMeas.scaleX;
         const scaleY = beforeMeas.scaleY;
 
-        // Measure the EXACT right edge of the last visible character against the column's right edge
-        const endPos = text.trimEnd().length;
-        if (endPos < 3) return;
-        range.setStart(textNode, Math.max(0, endPos - 1));
-        range.setEnd(textNode, endPos);
-        const endRects = range.getClientRects();
-        if (!endRects.length) return;
-        const lastCharRect = endRects[endRects.length - 1];
-        const lastLineTop = (lastCharRect.top - colR.top) / scaleY;
-        const lastCharRight = (lastCharRect.right - colR.left) / scaleX;
-        const targetColRight = targetColIdx * (unscaledColW + gutter) + unscaledColW;
-        const visualGap = targetColRight - lastCharRight;
-        // Already visually touching the right edge (<= 2.5px)? Nothing to do!
-        if (visualGap <= 2.5) return;
-
-        // Walk backward across word boundaries to find the first character on this last line
-        const wordStarts = [];
+        // Collect all word start/end offsets in this text node
+        const wordMatches = [];
         const re = /\S+/g;
         let m;
         while ((m = re.exec(text)) !== null) {
-          wordStarts.push(m.index);
+          wordMatches.push({ start: m.index, end: m.index + m[0].length });
         }
-        if (wordStarts.length < 2) return;
+        if (wordMatches.length < 2) return;
 
-        let firstWordIdxOnLastLine = wordStarts.length - 1;
-        for (let wi = wordStarts.length - 1; wi >= 0; wi--) {
-          const pos = wordStarts[wi];
-          range.setStart(textNode, pos);
-          range.setEnd(textNode, Math.min(text.length, pos + 1));
-          const r = range.getClientRects()[0];
-          if (!r) continue;
+        // Measure the ENTIRE last word (immune to Devanagari combining matras like े, ी, ा, ं)
+        const lastWord = wordMatches[wordMatches.length - 1];
+        range.setStart(textNode, lastWord.start);
+        range.setEnd(textNode, lastWord.end);
+        const endRects = range.getClientRects();
+        if (!endRects.length) return;
+        const lastWordRect = endRects[endRects.length - 1];
+        const lastLineTop = (lastWordRect.top - colR.top) / scaleY;
+        const lastCharRight = (lastWordRect.right - colR.left) / scaleX;
+
+        // Walk backward across words to find the first word on the last line AND the exact right edge of the line directly above it
+        let firstWordIdxOnLastLine = wordMatches.length - 1;
+        let prevLineRight = 0;
+        for (let wi = wordMatches.length - 1; wi >= 0; wi--) {
+          const wm = wordMatches[wi];
+          range.setStart(textNode, wm.start);
+          range.setEnd(textNode, wm.end);
+          const rects = range.getClientRects();
+          if (!rects.length) continue;
+          const r = rects[rects.length - 1];
           const rTop = (r.top - colR.top) / scaleY;
-          if (Math.abs(rTop - lastLineTop) <= 4) {
+          if (Math.abs(rTop - lastLineTop) <= 4.5) {
             firstWordIdxOnLastLine = wi;
           } else {
+            // This word is the last word of the justified line directly above -> ground-truth column right edge!
+            prevLineRight = (r.right - colR.left) / scaleX;
             break;
           }
         }
 
-        const lineStartIdx = wordStarts[firstWordIdxOnLastLine];
+        const formulaColRight = targetColIdx * (unscaledColW + gutter) + unscaledColW;
+        const targetColRight = (prevLineRight > formulaColRight - 8 && prevLineRight < formulaColRight + 8)
+          ? prevLineRight
+          : formulaColRight;
+        const visualGap = targetColRight - lastCharRight;
+        // Already visually touching the right edge (<= 2.0px)? Nothing to do!
+        if (visualGap <= 2.0) return;
+
+        const lineStartIdx = wordMatches[firstWordIdxOnLastLine].start;
         const lastLineRaw = text.slice(lineStartIdx).trimEnd();
         const lastLineWords = lastLineRaw.split(/\s+/).filter(Boolean);
         if (lastLineWords.length < 2) return;
@@ -6153,33 +6161,46 @@
         textNode.nodeValue = prefixText;
         p.insertBefore(wsSpan, textNode.nextSibling);
 
-        // Re-measure natural gap under ws-justified so shortage is 100% exact
+        // Helper: check if ws keeps the last line on the same single line without wrapping or moving the anchor
+        const fitsWithoutWrap = (wsVal) => {
+          wsSpan.style.wordSpacing = `${wsVal.toFixed(2)}px`;
+          const afterMeas = getColBottoms();
+          const afterAnchorIdx = getAnchorColIdx(anchorEl, afterMeas.colR, afterMeas.scaleX);
+          const afterBottom = afterMeas.bottoms[targetColIdx] || 0;
+          return afterAnchorIdx === targetColIdx + 1 && afterBottom <= beforeBottom + 2.5;
+        };
+
+        // Measure natural gap under ws-justified
         const spanTN = wsSpan.firstChild;
-        let exactGap = visualGap;
-        if (spanTN && spanTN.nodeType === 3 && spanTN.nodeValue.length > 0) {
-          range.setStart(spanTN, spanTN.nodeValue.length - 1);
+        let naturalGap = visualGap;
+        if (spanTN && spanTN.nodeType === 3) {
+          const lastSpace = spanTN.nodeValue.lastIndexOf(' ');
+          range.setStart(spanTN, lastSpace >= 0 ? lastSpace + 1 : 0);
           range.setEnd(spanTN, spanTN.nodeValue.length);
           const sr = range.getClientRects();
           if (sr.length) {
             const curRight = (sr[sr.length - 1].right - colR.left) / scaleX;
-            exactGap = Math.max(0, targetColRight - curRight - 0.5);
+            naturalGap = Math.max(0, targetColRight - curRight);
           }
         }
 
-        // Apply exact word-spacing, backing off slightly if sub-pixel rounding wraps the last word
-        let applied = false;
-        for (const factor of [1.0, 0.96, 0.92, 0.86, 0.78]) {
-          const targetWs = baseWs + (exactGap * factor) / spaces;
-          wsSpan.style.wordSpacing = `${targetWs.toFixed(2)}px`;
-          const afterMeas = getColBottoms();
-          const afterAnchorIdx = getAnchorColIdx(anchorEl, afterMeas.colR, afterMeas.scaleX);
-          const afterBottom = afterMeas.bottoms[targetColIdx] || 0;
-          if (afterAnchorIdx === targetColIdx + 1 && afterBottom <= beforeBottom + 2.5) {
-            applied = true;
-            break;
+        // 7-step binary search for the EXACT maximum word-spacing that reaches targetColRight without wrapping
+        let lo = baseWs;
+        let hi = baseWs + (naturalGap + 3.0) / spaces;
+        let bestWs = lo;
+        if (fitsWithoutWrap(lo)) {
+          for (let step = 0; step < 7; step++) {
+            const mid = (lo + hi) / 2;
+            if (fitsWithoutWrap(mid)) {
+              bestWs = mid;
+              lo = mid;
+            } else {
+              hi = mid;
+            }
           }
-        }
-        if (!applied) {
+          // Back off by 0.05px safety margin against sub-pixel zoom jitter
+          wsSpan.style.wordSpacing = `${Math.max(baseWs, bestWs - 0.05).toFixed(2)}px`;
+        } else {
           p.classList.remove('ws-justified');
           p.innerHTML = savedHTML;
         }
