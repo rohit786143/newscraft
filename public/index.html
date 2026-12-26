@@ -120,10 +120,20 @@
       widows: 1 !important;
     }
 
-    /* Continuing paragraph split across column break (Col 2 Top / Col 3 Top): justify bottom line edge-to-edge */
+    /* Continuing paragraph split across column break (Col 2 Top / Col 3 Top / Per-Col Bullets): force 100% edge-to-edge last line */
     .story-paragraph.story-cont-col {
+      text-align: justify !important;
       text-align-last: justify !important;
-      margin-bottom: 0px !important;
+      margin-bottom: -1.38em !important;
+    }
+
+    .story-paragraph.story-cont-col::after {
+      content: "";
+      display: inline-block;
+      width: 100%;
+      height: 0;
+      line-height: 0;
+      font-size: 0;
     }
 
     .story-paragraph+.story-paragraph {
@@ -5882,7 +5892,7 @@
       const color = sec.bodyColor || '#111111';
       const align = sec.bodyAlign || 'justify';
       const styleStr = `font-family: ${font}; font-size: ${size}; color: ${color}; text-align: ${align}; text-justify: inter-word; text-align-last: left; line-height: 1.38; margin-bottom: 4px;`;
-      const contStyle = `font-family: ${font}; font-size: ${size}; color: ${color}; text-align: ${align}; text-justify: inter-word; text-align-last: justify; line-height: 1.38; margin-bottom: 0px;`;
+      const contStyle = `font-family: ${font}; font-size: ${size}; color: ${color}; text-align: justify; text-justify: inter-word; text-align-last: justify; line-height: 1.38; margin-bottom: 0px;`;
       let html = '';
       let curParaWords = [];
       for (let i = 0; i < wordsSlice.length; i++) {
@@ -6102,12 +6112,12 @@
           const exactMargin = Math.max(2, targetTotal - actualRaw);
           photo.style.marginBottom = `${exactMargin.toFixed(2)}px`;
         } else {
-          // Pure bullet anchor: adjust marginBottom cleanly to exact line-height multiples so columns align AND pre-column ends on a full line
-          const targetTotal = Math.max(bulletBaseLines, targetLines) * lineHeight;
+          // Pure bullet anchor: NEVER add a big white gap below bullets — keep a tight 4px-10px snap margin only
           photo.style.marginBottom = '0px';
           const actualRaw = photo.offsetHeight || bulletRawH;
-          const exactMargin = Math.max(4, targetTotal - actualRaw);
-          photo.style.marginBottom = `${exactMargin.toFixed(2)}px`;
+          const rem = (lineHeight - (actualRaw % lineHeight)) % lineHeight;
+          const tightMargin = (rem >= 3 && rem <= 10) ? rem : 5;
+          photo.style.marginBottom = `${tightMargin.toFixed(2)}px`;
         }
       };
 
@@ -6196,7 +6206,7 @@
         return bestCand;
       };
 
-      const lineOffsets = img ? [0, 1, -1, 2, -2, 3, -3] : [0, 1, 2];
+      const lineOffsets = img ? [0, 1, -1, 2, -2, 3, -3] : [0];
       let overall = null;
       for (const offset of lineOffsets) {
         const targetLines = img ? Math.max(3, baseLines + offset) : Math.max(bulletBaseLines, baseLines + offset);
