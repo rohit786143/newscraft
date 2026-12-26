@@ -5678,7 +5678,8 @@
     }
 
     // RENDER BULLET POINTS BOX (DIVYA HIMACHAL / DAINIK BHASKAR STYLE)
-    function renderBulletsHTML(sec) {
+    // Supports Top Full, Col 1, Col 2, and Col 3 placement with strict column-break & baseline safety
+    function renderBulletsHTML(sec, isColMode = false, isColBreak = false, isModal = false) {
       if (!sec || !sec.bullets || !sec.bullets.trim()) return '';
       const items = sec.bullets.split(/\n+/).map(b => b.trim()).filter(Boolean);
       if (items.length === 0) return '';
@@ -5693,9 +5694,18 @@
 
       const hasBg = sec.bulletBgColor && sec.bulletBgColor !== 'transparent';
       const bgStyle = hasBg ? `background-color: ${sec.bulletBgColor}; border: 1px solid rgba(0,0,0,0.12);` : (sec.bulletBgColor === 'transparent' ? 'border: 1px solid #cbd5e1; padding: 4px 6px;' : 'background-color: #f0fdf4; border: 1px solid #bbf7d0;');
+      const colStyles = isColMode
+        ? `break-inside: avoid !important; -webkit-column-break-inside: avoid !important; ${isColBreak ? 'break-before: column !important; -webkit-column-break-before: always !important;' : ''} display: block; width: 100%; box-sizing: border-box; margin-top: 0px; margin-bottom: 5px;`
+        : `margin-top: 4px; margin-bottom: 5px; box-sizing: border-box;`;
+      const modalAttrs = isModal
+        ? `onclick="setModalActiveTarget('bullets', event)" title="क्लिक करके बुलेट बिंदु एडिट करें"`
+        : '';
+      const activeRing = isModal && modalActiveTarget === 'bullets'
+        ? 'outline outline-2 outline-purple-500'
+        : (isModal ? 'hover:outline hover:outline-1 hover:outline-purple-400 cursor-pointer' : '');
 
       return `
-        <div class="my-1 p-1.5 rounded" style="${bgStyle}">
+        <div class="col-bullets-block p-1.5 rounded ${activeRing}" style="${bgStyle} ${colStyles}" ${modalAttrs}>
           <div class="space-y-1">
             ${items.map(item => {
         const cleanText = item.replace(/^[■•\-\*]\s*/, '');
@@ -5849,24 +5859,142 @@
       return null;
     }
 
-    // LIVE DOM BALANCER FOR COL 2 TOP / COL 3 TOP:
+    // LIVE DOM BALANCER FOR COL 2 TOP / COL 3 TOP (PHOTOS AND/OR BULLET BOXES):
     // Zoom-invariant (unscaled CSS px), guarantees:
-    //  1) Photo stays at top of its chosen column (Col 2 or Col 3)
+    //  1) Photo / Bullet anchor stays at top of its chosen column (Col 2, Col 3, or both Col 2 + Col 3)
     //  2) Every column ends on the exact same bottom baseline (<= 1.5px)
-    //  3) Pre-photo column ends on a TRUE FULL LINE-END (no half-empty bottom line or stretched gap)
+    //  3) Pre-anchor columns end on a TRUE FULL LINE-END (no half-empty bottom line or stretched gap)
     const broadsheetSplitCache = new Map();
     function balanceColTopSplitLayout(container, colCount, unscaledColW, gutter, lineHeight) {
       const mode = container.dataset.splitMode;
-      if (mode !== 'col2' && mode !== 'col3') return false;
+      if (mode !== 'col2' && mode !== 'col3' && mode !== 'col2-col3') return false;
       const sec = findSectionByIdAnyPage(container.dataset.secId);
       if (!sec) return false;
       const flow = container.querySelector('.bs-flow');
-      const photo = flow ? flow.querySelector(':scope > .col-top-photo-block') : null;
-      if (!flow || !photo) return false;
+      if (!flow) return false;
 
       const words = getBroadsheetAllWords(sec);
       const N = words.length;
       if (N < 8) return false;
+
+      // Preserve any Col-1 top block (Col 1 photo, Col 1 bullets, or Left/Right float)
+      const col1Blocks = Array.from(flow.querySelectorAll(':scope > .col-top-col1-block, :scope > .col-float-photo-block'));
+
+      const snapBlockToLines = (el, minMargin = 4) => {
+        if (!el) return;
+        el.style.marginBottom = '0px';
+        const rawH = el.offsetHeight || 0;
+        if (rawH <= 0) return;
+        const lines = Math.max(1, Math.ceil((rawH + minMargin) / lineHeight - 0.02));
+        el.style.marginBottom = `${Math.max(minMargin, lines * lineHeight - rawH).toFixed(2)}px`;
+      };
+
+      col1Blocks.forEach(b => {
+        if (!b.classList.contains('col-float-photo-block')) snapBlockToLines(b, 4);
+      });
+
+      const getColBottoms = () => {
+        const colR = container.getBoundingClientRect();
+        const scaleX = (container.offsetWidth > 0 && colR.width > 0) ? (colR.width / container.offsetWidth) : 1;
+        const scaleY = (container.offsetHeight > 0 && colR.height > 0) ? (colR.height / container.offsetHeight) : scaleX;
+        const bottoms = new Array(colCount).fill(0);
+        flow.querySelectorAll('.story-paragraph').forEach(p => {
+          const range = document.createRange();
+          range.selectNodeContents(p);
+          Array.from(range.getClientRects()).forEach(r => {
+            if (r.width <= 0 || r.height <= 0) return;
+            const x = (r.left - colR.left) / scaleX;
+            const b = (r.bottom - colR.top) / scaleY;
+            let idx = Math.floor((x + 2) / (unscaledColW + gutter * 0.5));
+            idx = Math.max(0, Math.min(colCount - 1, idx));
+            if (b > bottoms[idx]) bottoms[idx] = b;
+          });
+        });
+        return { colR, scaleX, scaleY, bottoms };
+      };
+
+      const getAnchorColIdx = (el, colR, scaleX) => {
+        const pr = el.getBoundingClientRect();
+        const left = (pr.left - colR.left) / scaleX;
+        return Math.floor((left + 2) / (unscaledColW + gutter * 0.5));
+      };
+
+      const tol = 1.5;
+
+      // ---- DUAL ANCHOR MODE: Col 2 anchor AND Col 3 anchor simultaneously (e.g. Photo in Col 2 + Bullets in Col 3) ----
+      if (mode === 'col2-col3' && colCount >= 3) {
+        const anchor2 = flow.querySelector(':scope > .col-top-anchor[data-anchor-col="2"]');
+        const anchor3 = flow.querySelector(':scope > .col-top-anchor[data-anchor-col="3"]');
+        if (!anchor2 || !anchor3) return false;
+
+        snapBlockToLines(anchor2, 4);
+        snapBlockToLines(anchor3, 4);
+
+        const keepSet = new Set([...col1Blocks, anchor2, anchor3]);
+        const applyDualSplit = (s1, s2) => {
+          Array.from(flow.children).forEach(ch => { if (!keepSet.has(ch)) ch.remove(); });
+          anchor2.insertAdjacentHTML('beforebegin', formatBroadsheetColWordsHTML(sec, words.slice(0, s1), true, false));
+          anchor2.insertAdjacentHTML('afterend', formatBroadsheetColWordsHTML(sec, words.slice(s1, s2), false, false));
+          anchor3.insertAdjacentHTML('afterend', formatBroadsheetColWordsHTML(sec, words.slice(s2), false, true));
+        };
+
+        const measureDual = () => {
+          const { colR, scaleX, bottoms } = getColBottoms();
+          const idx2 = getAnchorColIdx(anchor2, colR, scaleX);
+          const idx3 = getAnchorColIdx(anchor3, colR, scaleX);
+          const valid = idx2 === 1 && idx3 === 2 && bottoms[0] > 0 && bottoms[1] > 0 && bottoms[2] > 0;
+          const diff = valid ? (Math.max(...bottoms) - Math.min(...bottoms)) : 999;
+          return { bottoms, idx2, idx3, valid, diff };
+        };
+
+        // Start from balanced estimates and refine s1 (Col 1 vs Col 2/3) & s2 (Col 2 vs Col 3)
+        let s1 = Math.max(2, Math.floor(N / 3));
+        let s2 = Math.max(s1 + 2, Math.floor((2 * N) / 3));
+
+        for (let iter = 0; iter < 3; iter++) {
+          // Binary search s2 for given s1 so bottoms[1] == bottoms[2]
+          let lo2 = s1 + 1, hi2 = N - 1, best2 = s2;
+          while (lo2 <= hi2) {
+            const mid = (lo2 + hi2) >> 1;
+            applyDualSplit(s1, mid);
+            const m = measureDual();
+            const g2 = m.idx3 < 2 ? -99999 : (m.idx3 > 2 ? 99999 : (m.bottoms[1] - m.bottoms[2]));
+            if (g2 <= tol) { best2 = mid; lo2 = mid + 1; } else { hi2 = mid - 1; }
+          }
+          s2 = Math.min(N - 1, Math.max(s1 + 1, best2));
+
+          // Binary search s1 for given s2 so bottoms[0] == avg(bottoms[1], bottoms[2])
+          let lo1 = 1, hi1 = s2 - 1, best1 = s1;
+          while (lo1 <= hi1) {
+            const mid = (lo1 + hi1) >> 1;
+            applyDualSplit(mid, s2);
+            const m = measureDual();
+            const g1 = m.idx2 < 1 ? -99999 : (m.idx2 > 1 ? 99999 : (m.bottoms[0] - (m.bottoms[1] + m.bottoms[2]) / 2));
+            if (g1 <= tol) { best1 = mid; lo1 = mid + 1; } else { hi1 = mid - 1; }
+          }
+          s1 = Math.max(1, Math.min(s2 - 1, best1));
+        }
+
+        // Local fine-tune around (s1, s2) to minimize diff
+        let bestPair = { s1, s2, diff: 9999 };
+        for (let d1 = -4; d1 <= 4; d1++) {
+          for (let d2 = -4; d2 <= 4; d2++) {
+            const c1 = s1 + d1, c2 = s2 + d2;
+            if (c1 < 1 || c2 <= c1 || c2 >= N) continue;
+            applyDualSplit(c1, c2);
+            const m = measureDual();
+            if (m.valid && m.diff < bestPair.diff - 0.2) {
+              bestPair = { s1: c1, s2: c2, diff: m.diff };
+            }
+          }
+        }
+        applyDualSplit(bestPair.s1, bestPair.s2);
+        return true;
+      }
+
+      // ---- SINGLE ANCHOR MODE: Col 2 Top OR Col 3 Top (Photo, Bullets, or Photo+Bullets stack) ----
+      const photo = flow.querySelector(':scope > .col-top-anchor, :scope > .col-top-photo-block');
+      if (!photo) return false;
 
       const preCount = mode === 'col2' ? 1 : 2;
       if (preCount >= colCount) return false;
@@ -5881,12 +6009,14 @@
       const baseH = img ? (parseFloat(img.getAttribute('data-base-height')) || parseFloat(img.style.height) || Math.round(unscaledColW * 10 / 16)) : 0;
       if (img && !img.getAttribute('data-base-height')) img.setAttribute('data-base-height', String(baseH));
 
-      // Measure non-img overhead inside .col-top-photo-block (border, padding, caption & caption margins)
+      // Measure non-img overhead inside anchor (border, padding, caption, and any stacked bullets)
       let photoOverhead = capH;
       if (img) {
         const curImgH = parseFloat(img.style.height) || baseH;
         photo.style.marginBottom = '0px';
         photoOverhead = Math.max(0, (photo.offsetHeight || curImgH) - curImgH);
+      } else {
+        snapBlockToLines(photo, 4);
       }
       const desiredMargin = 5;
       const baseLines = img ? Math.max(3, Math.round((baseH + photoOverhead + desiredMargin) / lineHeight)) : 0;
@@ -5903,37 +6033,20 @@
         photo.style.marginBottom = `${exactMargin.toFixed(2)}px`;
       };
 
+      const keepSet = new Set([...col1Blocks, photo]);
       const applySplit = (s) => {
-        Array.from(flow.children).forEach(ch => { if (ch !== photo) ch.remove(); });
+        Array.from(flow.children).forEach(ch => { if (!keepSet.has(ch)) ch.remove(); });
         photo.insertAdjacentHTML('beforebegin', formatBroadsheetColWordsHTML(sec, words.slice(0, s), true, false));
         photo.insertAdjacentHTML('afterend', formatBroadsheetColWordsHTML(sec, words.slice(s), false, true));
       };
 
       const measure = () => {
-        const colR = container.getBoundingClientRect();
-        const scaleX = (container.offsetWidth > 0 && colR.width > 0) ? (colR.width / container.offsetWidth) : 1;
-        const scaleY = (container.offsetHeight > 0 && colR.height > 0) ? (colR.height / container.offsetHeight) : scaleX;
+        const { colR, scaleX, bottoms } = getColBottoms();
 
-        // Photo MUST sit exactly at the top of its chosen column (Col 2 => idx 1, Col 3 => idx 2)
-        const pr = photo.getBoundingClientRect();
-        const photoLeft = (pr.left - colR.left) / scaleX;
-        const photoIdx = Math.floor((photoLeft + 2) / (unscaledColW + gutter * 0.5));
+        // Anchor MUST sit exactly at the top of its chosen column (Col 2 => idx 1, Col 3 => idx 2)
+        const photoIdx = getAnchorColIdx(photo, colR, scaleX);
         if (photoIdx < preCount) return { g: -99999, diff: 99999, preTotal: 0, photoIdx, valid: false };
         if (photoIdx > preCount) return { g: 99999, diff: 99999, preTotal: 99999, photoIdx, valid: false };
-
-        const bottoms = new Array(colCount).fill(0);
-        flow.querySelectorAll('.story-paragraph').forEach(p => {
-          const range = document.createRange();
-          range.selectNodeContents(p);
-          Array.from(range.getClientRects()).forEach(r => {
-            if (r.width <= 0 || r.height <= 0) return;
-            const x = (r.left - colR.left) / scaleX;
-            const b = (r.bottom - colR.top) / scaleY;
-            let idx = Math.floor((x + 2) / (unscaledColW + gutter * 0.5));
-            idx = Math.max(0, Math.min(colCount - 1, idx));
-            if (b > bottoms[idx]) bottoms[idx] = b;
-          });
-        });
 
         const preBottoms = preCols.map(c => bottoms[c]);
         const postBottoms = postCols.map(c => bottoms[c]);
@@ -5954,12 +6067,11 @@
         };
       };
 
-      const tol = 1.5;
       const cacheKey = [
         sec.id, mode, colCount, unscaledColW.toFixed(1), lineHeight.toFixed(2),
-        baseH, photoOverhead, img ? 1 : 0, sec.caption || '', sec.location || '',
-        sec.dropCap === true ? 1 : 0, sec.bodyFont || '', sec.bodySize || '', sec.bodyAlign || '',
-        sec.content || ''
+        baseH, photoOverhead, img ? 1 : 0, sec.caption || '', sec.bullets || '', sec.bulletCol || 'top',
+        sec.bulletSize || '', sec.location || '', sec.dropCap === true ? 1 : 0,
+        sec.bodyFont || '', sec.bodySize || '', sec.bodyAlign || '', sec.content || ''
       ].join('|');
 
       // Fast path: re-apply a previously verified optimal split
@@ -5971,7 +6083,7 @@
         if (m.valid && m.diff <= tol) return true;
       }
 
-      // For a given photo height (targetLines), binary search the balance boundary
+      // For a given anchor height, binary search the balance boundary
       // and scan the local +/-12 word window to pick a TRUE FULL LINE-END split.
       const searchSplitForHeight = (targetLines) => {
         let lo = 1, hi = N - 1, s0 = 1;
@@ -6015,7 +6127,7 @@
           overall = cand;
         }
         if (cand && cand.valid && cand.diff <= tol && cand.isLineEnd) {
-          break; // Exact sub-pixel alignment + full line-end achieved at closest photo height!
+          break; // Exact sub-pixel alignment + full line-end achieved at closest height!
         }
       }
 
@@ -6164,49 +6276,94 @@
       };
     }
 
-    // NATIVE BROADSHEET MULTI-COLUMN & COLUMN-TOP PHOTO RENDERER
+    // NATIVE BROADSHEET MULTI-COLUMN, PHOTO & PER-COLUMN BULLET RENDERER
     function renderSectionStoryAndPhotosHTML(sec, isModal = false) {
       let effectiveCols = Math.max(1, (sec.bodyCols || ((sec.colSpan || 6) >= 7 ? 3 : ((sec.colSpan || 6) >= 4 ? 2 : 1))));
-      if (sec.image3 || sec.layout === 'col3-top' || sec.imageCol == 3) {
+      if (sec.image3 || sec.layout === 'col3-top' || sec.imageCol == 3 || sec.bulletCol == 3) {
         effectiveCols = Math.max(effectiveCols, 3);
-      } else if (sec.image2 || sec.layout === 'col2-top' || sec.imageCol == 2) {
+      } else if (sec.image2 || sec.layout === 'col2-top' || sec.imageCol == 2 || sec.bulletCol == 2) {
         effectiveCols = Math.max(effectiveCols, 2);
       }
       const colsClass = effectiveCols == 2 ? 'broadsheet-cols-2' : (effectiveCols >= 3 ? 'broadsheet-cols-3' : 'broadsheet-cols-1');
-      const bulletsHTML = renderBulletsHTML(sec);
+      const hasBullets = Boolean(sec && sec.bullets && sec.bullets.trim());
+      const bulletCol = sec.bulletCol || 'top';
+      const topFullBulletsHTML = (hasBullets && bulletCol === 'top') ? renderBulletsHTML(sec, false, false, isModal) : '';
+      const col1BulletsHTML = (hasBullets && (bulletCol == 1 || (effectiveCols === 1 && bulletCol !== 'top'))) ? renderBulletsHTML(sec, true, false, isModal) : '';
+      const col2BulletsHTML = (hasBullets && bulletCol == 2 && effectiveCols >= 2) ? renderBulletsHTML(sec, true, false, isModal) : '';
+      const col3BulletsHTML = (hasBullets && bulletCol == 3 && effectiveCols >= 3) ? renderBulletsHTML(sec, true, false, isModal) : '';
+
+      const slotW = getExactSlotWidthPx(sec);
+      const gutter = 14;
+      const colW = Math.max(120, Math.floor((slotW - (effectiveCols - 1) * gutter) / effectiveCols));
+
+      // Unified multi-column story builder: places optional Col 1 / Col 2 / Col 3 top blocks (photos and/or bullets)
+      // and wires data-split-mode so balanceColTopSplitLayout keeps ALL column bottoms 100% aligned!
+      const renderColumnsFlowHTML = (col1ExtraHTML = '', col2ExtraHTML = '', col3ExtraHTML = '', extraContainerClass = '') => {
+        const c1Block = (col1ExtraHTML || col1BulletsHTML)
+          ? `<div class="col-top-col1-block" style="break-inside: avoid !important; -webkit-column-break-inside: avoid !important; display: block; width: 100%; box-sizing: border-box;">${col1ExtraHTML}${col1BulletsHTML}</div>`
+          : '';
+        const hasC2 = Boolean((col2ExtraHTML || col2BulletsHTML) && effectiveCols >= 2);
+        const hasC3 = Boolean((col3ExtraHTML || col3BulletsHTML) && effectiveCols >= 3);
+
+        const c2Anchor = hasC2
+          ? `<div class="col-top-anchor" data-anchor-col="2" style="break-inside: avoid !important; -webkit-column-break-inside: avoid !important; break-before: column !important; -webkit-column-break-before: always !important; display: block; width: 100%; box-sizing: border-box; margin-bottom: 5px;">${col2ExtraHTML}${col2BulletsHTML}</div>`
+          : '';
+        const c3Anchor = hasC3
+          ? `<div class="col-top-anchor" data-anchor-col="3" style="break-inside: avoid !important; -webkit-column-break-inside: avoid !important; break-before: column !important; -webkit-column-break-before: always !important; display: block; width: 100%; box-sizing: border-box; margin-bottom: 5px;">${col3ExtraHTML}${col3BulletsHTML}</div>`
+          : '';
+
+        let splitMode = '';
+        let innerFlowHTML = '';
+
+        if (hasC2 && hasC3) {
+          splitMode = 'col2-col3';
+          const colContent = splitBroadsheetContentForColumns(sec, effectiveCols, 0, 90, 90, colW, isModal);
+          innerFlowHTML = `${c1Block}${colContent.col1}${c2Anchor}${colContent.col2}${c3Anchor}${colContent.col3}`;
+        } else if (hasC2) {
+          splitMode = 'col2';
+          const colContent = splitBroadsheetContentForColumns(sec, effectiveCols, 0, 90, 0, colW, isModal);
+          innerFlowHTML = `${c1Block}${colContent.col1}${c2Anchor}${colContent.col23 || (colContent.col2 + colContent.col3)}`;
+        } else if (hasC3) {
+          splitMode = 'col3';
+          const colContent = splitBroadsheetContentForColumns(sec, effectiveCols, 0, 0, 90, colW, isModal);
+          innerFlowHTML = `${c1Block}${colContent.col12 || (colContent.col1 + colContent.col2)}${c3Anchor}${colContent.col3}`;
+        } else {
+          innerFlowHTML = `${c1Block}${renderParagraphsHTML(sec, sec.dropCap !== false) || '<p class="text-slate-400 italic text-xs">[मुख्य समाचार का टेक्स्ट यहाँ दिखेगा...]</p>'}`;
+        }
+
+        return `
+          <div id="${isModal ? 'modal-preview-columns-container' : `news-columns-${sec.id}`}"
+               data-split-mode="${splitMode}" data-sec-id="${sec.id}"
+               class="font-martel leading-relaxed my-1 ${colsClass} ${extraContainerClass} ${isModal && modalActiveTarget === 'body' ? 'outline outline-2 outline-emerald-500 bg-emerald-500/10 rounded' : ''}"
+               style="font-family: ${sec.bodyFont || "'Martel', serif"}; font-size: ${sec.bodySize || '11px'}; color: ${sec.bodyColor || '#111'}; text-align: ${sec.bodyAlign || 'justify'}; text-justify: inter-word; line-height: 1.38;"
+               ${isModal ? `onclick="setModalActiveTarget('body', event)" title="क्लिक करके मुख्य समाचार टेक्स्ट एडिट करें"` : ''}>
+            <div id="${isModal ? 'modal-preview-paragraphs' : ''}" class="bs-flow" style="display: contents;">
+              ${innerFlowHTML}
+            </div>
+          </div>
+        `;
+      };
 
       // 1. Cutout shape wrap
       if (sec.cutoutWrap) {
+        const cutoutImgHTML = sec.image ? `
+          <img src="${sec.image}"
+               id="${isModal ? 'modal-cutout-img' : `cutout-img-${sec.id}`}"
+               class="${sec.cutoutFloat === 'right' ? 'float-right' : 'float-left'} col-float-photo-block cutout-shape-img cursor-move transition-shadow rounded-xs"
+               style="float: ${sec.cutoutFloat === 'right' ? 'right' : 'left'}; shape-outside: url('${sec.image}'); shape-margin: ${sec.cutoutMargin !== undefined ? sec.cutoutMargin : 2}px; width: ${sec.cutoutWidth || 240}px; max-width: 95%; margin-top: ${sec.cutoutOffsetY || 0}px; margin-${sec.cutoutFloat === 'right' ? 'right' : 'left'}: ${sec.cutoutOffsetX || 0}px; margin-bottom: 2px; object-fit: contain; display: block;">
+        ` : '';
         return `
-          <div ${isModal ? `onclick="setModalActiveTarget('body', event)"` : ''} class="font-martel leading-relaxed my-1 clearfix ${colsClass} ${isModal && modalActiveTarget === 'body' ? 'outline outline-2 outline-emerald-500 bg-emerald-500/10' : ''}">
-            ${sec.image ? `
-              <img src="${sec.image}" 
-                   id="${isModal ? 'modal-cutout-img' : `cutout-img-${sec.id}`}"
-                   class="${sec.cutoutFloat === 'right' ? 'float-right' : 'float-left'} cutout-shape-img cursor-move transition-shadow rounded-xs" 
-                   style="float: ${sec.cutoutFloat === 'right' ? 'right' : 'left'}; shape-outside: url('${sec.image}'); shape-margin: ${sec.cutoutMargin !== undefined ? sec.cutoutMargin : 2}px; width: ${sec.cutoutWidth || 240}px; max-width: 95%; margin-top: ${sec.cutoutOffsetY || 0}px; margin-${sec.cutoutFloat === 'right' ? 'right' : 'left'}: ${sec.cutoutOffsetX || 0}px; margin-bottom: 2px; object-fit: contain; display: block;">
-            ` : ''}
-            ${bulletsHTML}
-            <div id="${isModal ? 'modal-preview-paragraphs' : ''}" style="display: contents;">
-              ${renderParagraphsHTML(sec, sec.dropCap !== false) || '<p class="text-slate-400 italic text-xs">[मुख्य समाचार का टेक्स्ट यहाँ दिखेगा...]</p>'}
-            </div>
-            ${sec.caption ? `
-              <div class="clear-both pt-1">
-                ${renderCaptionHTML(sec, 'left')}
-              </div>
-            ` : ''}
-          </div>
+          ${topFullBulletsHTML}
+          ${renderColumnsFlowHTML(cutoutImgHTML, '', '', 'clearfix')}
+          ${sec.caption ? `<div class="clear-both pt-1">${renderCaptionHTML(sec, 'left')}</div>` : ''}
         `;
       }
 
       // 2. Text Only (no photo)
       if (sec.layout === 'text-only') {
         return `
-          ${bulletsHTML}
-          <div ${isModal ? `onclick="setModalActiveTarget('body', event)"` : ''} class="font-martel leading-relaxed my-0.5 ${colsClass} ${isModal && modalActiveTarget === 'body' ? 'outline outline-2 outline-emerald-500 bg-emerald-500/10' : ''}" title="${isModal ? 'क्लिक करके मुख्य समाचार टेक्स्ट एडिट करें' : ''}">
-            <div id="${isModal ? 'modal-preview-paragraphs' : ''}" style="display: contents;">
-              ${renderParagraphsHTML(sec, sec.dropCap !== false) || '<p class="text-slate-400 italic text-xs">[मुख्य समाचार का टेक्स्ट यहाँ दिखेगा...]</p>'}
-            </div>
-          </div>
+          ${topFullBulletsHTML}
+          ${renderColumnsFlowHTML('', '', '')}
         `;
       }
 
@@ -6220,12 +6377,8 @@
               ${sec.caption ? `<div class="pt-0.5" style="text-align: ${sec.captionAlign || 'left'};">${renderCaptionHTML(sec, sec.captionAlign || 'left')}</div>` : ''}
             </div>
           ` : ''}
-          ${bulletsHTML}
-          <div ${isModal ? `onclick="setModalActiveTarget('body', event)"` : ''} class="font-martel leading-relaxed ${colsClass} ${isModal && modalActiveTarget === 'body' ? 'outline outline-2 outline-emerald-500 bg-emerald-500/10' : ''}">
-            <div id="${isModal ? 'modal-preview-paragraphs' : ''}" style="display: contents;">
-              ${renderParagraphsHTML(sec, sec.dropCap !== false) || '<p class="text-slate-400 italic text-xs">[मुख्य समाचार का टेक्स्ट यहाँ दिखेगा...]</p>'}
-            </div>
-          </div>
+          ${topFullBulletsHTML}
+          ${renderColumnsFlowHTML('', '', '')}
         `;
       }
 
@@ -6233,12 +6386,8 @@
       if (sec.layout === 'bottom-img') {
         const botH = Math.min(Math.max(parseInt(sec.imageHeight, 10) || 180, 60), 450);
         return `
-          ${bulletsHTML}
-          <div ${isModal ? `onclick="setModalActiveTarget('body', event)"` : ''} class="font-martel leading-relaxed my-0.5 ${colsClass} ${isModal && modalActiveTarget === 'body' ? 'outline outline-2 outline-emerald-500 bg-emerald-500/10' : ''}">
-            <div id="${isModal ? 'modal-preview-paragraphs' : ''}" style="display: contents;">
-              ${renderParagraphsHTML(sec, sec.dropCap !== false) || '<p class="text-slate-400 italic text-xs">[मुख्य समाचार का टेक्स्ट यहाँ दिखेगा...]</p>'}
-            </div>
-          </div>
+          ${topFullBulletsHTML}
+          ${renderColumnsFlowHTML('', '', '')}
           ${sec.image ? `
             <div ${isModal ? `onclick="setModalActiveTarget('image', event)"` : ''} class="my-1 cursor-pointer transition rounded ${isModal && modalActiveTarget === 'image' ? 'outline outline-2 outline-blue-500 bg-blue-500/10' : ''}">
               <img src="${sec.image}" alt="Photo" class="w-full object-cover border border-black p-0.5" style="height: ${botH}px; max-height: ${botH}px; object-fit: ${sec.imageFit || 'cover'};">
@@ -6251,38 +6400,30 @@
       // 5. Left Float
       if (sec.layout === 'left-img') {
         const floatLH = Math.min(Math.max(parseInt(sec.imageHeight, 10) || 160, 60), 450);
-        return `
-          <div ${isModal ? `onclick="setModalActiveTarget('body', event)"` : ''} class="font-martel leading-relaxed clearfix my-1 cursor-pointer ${colsClass} ${isModal && modalActiveTarget === 'body' ? 'outline outline-2 outline-emerald-500 bg-emerald-500/10' : ''}" title="${isModal ? 'क्लिक करके मुख्य समाचार टेक्स्ट एडिट करें' : ''}">
-            ${sec.image ? `
-              <div ${isModal ? `onclick="setModalActiveTarget('image', event)"` : ''} class="float-left w-[44%] max-w-[240px] mr-2 mb-1 border border-black p-0.5 bg-white cursor-pointer transition rounded ${isModal && modalActiveTarget === 'image' ? 'outline outline-2 outline-blue-500 bg-blue-500/10' : ''}">
-                <img src="${sec.image}" alt="Photo" class="w-full object-cover" style="height: ${floatLH}px; max-height: ${floatLH}px; object-fit: ${sec.imageFit || 'cover'};">
-                ${sec.caption ? `<div class="pt-0.5" style="text-align: ${sec.captionAlign || 'center'};">${renderCaptionHTML(sec, sec.captionAlign || 'center')}</div>` : ''}
-              </div>
-            ` : ''}
-            ${bulletsHTML}
-            <div id="${isModal ? 'modal-preview-paragraphs' : ''}" style="display: contents;">
-              ${renderParagraphsHTML(sec, sec.dropCap !== false) || '<p class="text-slate-400 italic text-xs">[मुख्य समाचार का टेक्स्ट यहाँ दिखेगा...]</p>'}
-            </div>
+        const floatPhotoHTML = sec.image ? `
+          <div ${isModal ? `onclick="setModalActiveTarget('image', event)"` : ''} class="col-float-photo-block float-left w-[44%] max-w-[240px] mr-2 mb-1 border border-black p-0.5 bg-white cursor-pointer transition rounded ${isModal && modalActiveTarget === 'image' ? 'outline outline-2 outline-blue-500 bg-blue-500/10' : ''}">
+            <img src="${sec.image}" alt="Photo" class="w-full object-cover" style="height: ${floatLH}px; max-height: ${floatLH}px; object-fit: ${sec.imageFit || 'cover'};">
+            ${sec.caption ? `<div class="pt-0.5" style="text-align: ${sec.captionAlign || 'center'};">${renderCaptionHTML(sec, sec.captionAlign || 'center')}</div>` : ''}
           </div>
+        ` : '';
+        return `
+          ${topFullBulletsHTML}
+          ${renderColumnsFlowHTML(floatPhotoHTML, '', '', 'clearfix')}
         `;
       }
 
       // 6. Right Float
       if (sec.layout === 'right-img') {
         const floatRH = Math.min(Math.max(parseInt(sec.imageHeight, 10) || 160, 60), 450);
-        return `
-          <div ${isModal ? `onclick="setModalActiveTarget('body', event)"` : ''} class="font-martel leading-relaxed clearfix my-1 cursor-pointer ${colsClass} ${isModal && modalActiveTarget === 'body' ? 'outline outline-2 outline-emerald-500 bg-emerald-500/10' : ''}" title="${isModal ? 'क्लिक करके मुख्य समाचार टेक्स्ट एडिट करें' : ''}">
-            ${sec.image ? `
-              <div ${isModal ? `onclick="setModalActiveTarget('image', event)"` : ''} class="float-right w-[44%] max-w-[240px] ml-2 mb-1 border border-black p-0.5 bg-white cursor-pointer transition rounded ${isModal && modalActiveTarget === 'image' ? 'outline outline-2 outline-blue-500 bg-blue-500/10' : ''}">
-                <img src="${sec.image}" alt="Photo" class="w-full object-cover" style="height: ${floatRH}px; max-height: ${floatRH}px; object-fit: ${sec.imageFit || 'cover'};">
-                ${sec.caption ? `<div class="pt-0.5" style="text-align: ${sec.captionAlign || 'center'};">${renderCaptionHTML(sec, sec.captionAlign || 'center')}</div>` : ''}
-              </div>
-            ` : ''}
-            ${bulletsHTML}
-            <div id="${isModal ? 'modal-preview-paragraphs' : ''}" style="display: contents;">
-              ${renderParagraphsHTML(sec, sec.dropCap !== false) || '<p class="text-slate-400 italic text-xs">[मुख्य समाचार का टेक्स्ट यहाँ दिखेगा...]</p>'}
-            </div>
+        const floatPhotoHTML = sec.image ? `
+          <div ${isModal ? `onclick="setModalActiveTarget('image', event)"` : ''} class="col-float-photo-block float-right w-[44%] max-w-[240px] ml-2 mb-1 border border-black p-0.5 bg-white cursor-pointer transition rounded ${isModal && modalActiveTarget === 'image' ? 'outline outline-2 outline-blue-500 bg-blue-500/10' : ''}">
+            <img src="${sec.image}" alt="Photo" class="w-full object-cover" style="height: ${floatRH}px; max-height: ${floatRH}px; object-fit: ${sec.imageFit || 'cover'};">
+            ${sec.caption ? `<div class="pt-0.5" style="text-align: ${sec.captionAlign || 'center'};">${renderCaptionHTML(sec, sec.captionAlign || 'center')}</div>` : ''}
           </div>
+        ` : '';
+        return `
+          ${topFullBulletsHTML}
+          ${renderColumnsFlowHTML(floatPhotoHTML, '', '', 'clearfix')}
         `;
       }
 
@@ -6296,17 +6437,12 @@
               ${sec.caption ? `<div class="pt-0.5" style="text-align: ${sec.captionAlign || 'left'};">${renderCaptionHTML(sec, sec.captionAlign || 'left')}</div>` : ''}
             </div>
           ` : ''}
-          ${bulletsHTML}
-          <div ${isModal ? `onclick="setModalActiveTarget('body', event)"` : ''} class="font-martel leading-relaxed ${colsClass} ${isModal && modalActiveTarget === 'body' ? 'outline outline-2 outline-emerald-500 bg-emerald-500/10' : ''}">
-            <div id="${isModal ? 'modal-preview-paragraphs' : ''}" style="display: contents;">
-              ${renderParagraphsHTML(sec, sec.dropCap !== false) || '<p class="text-slate-400 italic text-xs">[मुख्य समाचार का टेक्स्ट यहाँ दिखेगा...]</p>'}
-            </div>
-          </div>
+          ${topFullBulletsHTML}
+          ${renderColumnsFlowHTML('', '', '')}
         `;
       }
 
-      // 8. COLUMN TOP PHOTO FLOW (Col 1, Col 2, Col 3 Top Photos)
-      // Directly renders into clean, dedicated broadsheet grid columns with 100% baseline balance
+      // 8. COLUMN TOP PHOTO FLOW (Col 1, Col 2, Col 3 Top Photos + Optional Per-Column Bullets)
       let targetCol1 = 1;
       if (sec.layout === 'col2-top' || sec.imageCol == 2) targetCol1 = 2;
       else if (sec.layout === 'col3-top' || sec.imageCol == 3) targetCol1 = 3;
@@ -6316,14 +6452,12 @@
       let col3Photo = null;
 
       if (sec.image && sec.image2) {
-        // Dual Photo Mode
         col1Photo = { src: sec.image, caption: sec.caption, h: sec.imageHeight, fit: sec.imageFit, target: 'image', captionFont: sec.captionFont, captionSize: sec.captionSize, captionColor: sec.captionColor, captionAlign: sec.captionAlign };
         col2Photo = { src: sec.image2, caption: sec.caption2, h: sec.image2Height, fit: sec.image2Fit, target: 'image2', captionFont: sec.captionFont, captionSize: sec.captionSize, captionColor: sec.captionColor, captionAlign: sec.captionAlign };
         if (sec.image3 && effectiveCols >= 3) {
           col3Photo = { src: sec.image3, caption: sec.caption3, h: sec.image3Height, fit: sec.image3Fit, target: 'image3', captionFont: sec.captionFont, captionSize: sec.captionSize, captionColor: sec.captionColor, captionAlign: sec.captionAlign };
         }
       } else if (sec.image) {
-        // Single Photo in user-chosen column (Col 1, Col 2, or Col 3)
         const singlePhoto = { src: sec.image, caption: sec.caption, h: sec.imageHeight, fit: sec.imageFit, target: 'image', captionFont: sec.captionFont, captionSize: sec.captionSize, captionColor: sec.captionColor, captionAlign: sec.captionAlign };
         if (targetCol1 === 2 && effectiveCols >= 2) {
           col2Photo = singlePhoto;
@@ -6336,54 +6470,13 @@
         col2Photo = { src: sec.image2, caption: sec.caption2, h: sec.image2Height, fit: sec.image2Fit, target: 'image2', captionFont: sec.captionFont, captionSize: sec.captionSize, captionColor: sec.captionColor, captionAlign: sec.captionAlign };
       }
 
-      const slotW = getExactSlotWidthPx(sec);
-      const gutter = 14;
-      const colW = Math.max(120, Math.floor((slotW - (effectiveCols - 1) * gutter) / effectiveCols));
-
-      // Honor full user photo height slider (60px-450px) for column top photos
-      const landscapeImgH = Math.round(colW * (10 / 16));
-      const col1PhotoH = col1Photo ? (Math.min(Math.max(col1Photo.h ? parseInt(col1Photo.h, 10) : landscapeImgH, 60), 450) + (col1Photo.caption ? 18 : 6)) : (isModal && targetCol1 === 1 && !col1Photo ? 60 : 0);
-      const col2PhotoH = col2Photo ? (Math.min(Math.max(col2Photo.h ? parseInt(col2Photo.h, 10) : landscapeImgH, 60), 450) + (col2Photo.caption ? 18 : 6)) : (isModal && targetCol1 === 2 && !col2Photo ? 60 : 0);
-      const col3PhotoH = col3Photo ? (Math.min(Math.max(col3Photo.h ? parseInt(col3Photo.h, 10) : landscapeImgH, 60), 450) + (col3Photo.caption ? 18 : 6)) : (isModal && targetCol1 === 3 && !col3Photo ? 60 : 0);
-
       const col1PhotoHTML = (targetCol1 === 1) ? (col1Photo ? renderBroadsheetColumnPhotoBlock(col1Photo, isModal, modalActiveTarget, colW, false) : (isModal ? renderBroadsheetColumnPhotoPlaceholder(1, isModal, modalActiveTarget, false) : '')) : '';
-      const col2PhotoHTML = (targetCol1 === 2 && effectiveCols >= 2) ? (col2Photo ? renderBroadsheetColumnPhotoBlock(col2Photo, isModal, modalActiveTarget, colW, true) : (isModal ? renderBroadsheetColumnPhotoPlaceholder(2, isModal, modalActiveTarget, true) : '')) : '';
-      const col3PhotoHTML = (targetCol1 === 3 && effectiveCols >= 3) ? (col3Photo ? renderBroadsheetColumnPhotoBlock(col3Photo, isModal, modalActiveTarget, colW, true) : (isModal ? renderBroadsheetColumnPhotoPlaceholder(3, isModal, modalActiveTarget, true) : '')) : '';
+      const col2PhotoHTML = (targetCol1 === 2 && effectiveCols >= 2) ? (col2Photo ? renderBroadsheetColumnPhotoBlock(col2Photo, isModal, modalActiveTarget, colW, false) : (isModal ? renderBroadsheetColumnPhotoPlaceholder(2, isModal, modalActiveTarget, false) : '')) : '';
+      const col3PhotoHTML = (targetCol1 === 3 && effectiveCols >= 3) ? (col3Photo ? renderBroadsheetColumnPhotoBlock(col3Photo, isModal, modalActiveTarget, colW, false) : (isModal ? renderBroadsheetColumnPhotoPlaceholder(3, isModal, modalActiveTarget, false) : '')) : '';
 
-      let bodyInnerHTML = '';
-      if (targetCol1 === 2 && effectiveCols >= 2) {
-        const colContent = splitBroadsheetContentForColumns(sec, effectiveCols, 0, col2PhotoH, 0, colW, isModal);
-        bodyInnerHTML = `
-          ${colContent.col1}
-          ${col2PhotoHTML}
-          ${colContent.col23 || (colContent.col2 + colContent.col3)}
-        `;
-      } else if (targetCol1 === 3 && effectiveCols >= 3) {
-        const colContent = splitBroadsheetContentForColumns(sec, effectiveCols, 0, 0, col3PhotoH, colW, isModal);
-        bodyInnerHTML = `
-          ${colContent.col12 || (colContent.col1 + colContent.col2)}
-          ${col3PhotoHTML}
-          ${colContent.col3}
-        `;
-      } else {
-        bodyInnerHTML = `
-          ${col1PhotoHTML}
-          ${renderParagraphsHTML(sec, sec.dropCap !== false) || '<p class="text-slate-400 italic text-xs">[मुख्य समाचार का टेक्स्ट यहाँ दिखेगा...]</p>'}
-        `;
-      }
-
-      const splitMode = (targetCol1 === 2 && effectiveCols >= 2) ? 'col2' : ((targetCol1 === 3 && effectiveCols >= 3) ? 'col3' : '');
       return `
-        ${bulletsHTML}
-        <div id="${isModal ? 'modal-preview-columns-container' : `news-columns-${sec.id}`}"
-             data-split-mode="${splitMode}" data-sec-id="${sec.id}"
-             class="font-martel leading-relaxed my-1 ${colsClass} ${isModal && modalActiveTarget === 'body' ? 'outline outline-2 outline-emerald-500 bg-emerald-500/10 rounded' : ''}"
-             style="font-family: ${sec.bodyFont || "'Martel', serif"}; font-size: ${sec.bodySize || '11px'}; color: ${sec.bodyColor || '#111'}; text-align: ${sec.bodyAlign || 'justify'}; text-justify: inter-word; line-height: 1.38;"
-             ${isModal ? `onclick="setModalActiveTarget('body', event)" title="क्लिक करके मुख्य समाचार टेक्स्ट एडिट करें"` : ''}>
-          <div id="${isModal ? 'modal-preview-paragraphs' : ''}" class="bs-flow" style="display: contents;">
-            ${bodyInnerHTML}
-          </div>
-        </div>
+        ${topFullBulletsHTML}
+        ${renderColumnsFlowHTML(col1PhotoHTML, col2PhotoHTML, col3PhotoHTML)}
       `;
     }
 
@@ -6421,6 +6514,19 @@
           splitBalanced = balanceColTopSplitLayout(container, colCount, colW, gutter, lineHeight);
         } catch (e) {
           console.warn('Col-top split balance failed:', e);
+        }
+
+        // Snap any Col 1 bullet block (without Col 2/3 split) to an exact multiple of lineHeight so baselines match
+        if (!splitBalanced) {
+          const col1BulletBlock = container.querySelector('.col-top-col1-block .col-bullets-block');
+          if (col1BulletBlock) {
+            col1BulletBlock.style.marginBottom = '0px';
+            const rawBH = col1BulletBlock.offsetHeight || 0;
+            if (rawBH > 0) {
+              const bLines = Math.max(1, Math.ceil((rawBH + 4) / lineHeight - 0.02));
+              col1BulletBlock.style.marginBottom = `${Math.max(4, bLines * lineHeight - rawBH).toFixed(2)}px`;
+            }
+          }
         }
 
         const paras = Array.from(container.querySelectorAll('.story-paragraph'));
@@ -7314,6 +7420,9 @@
         sec.layout = `col${val}-top`;
         if (val == 2 && (!sec.bodyCols || sec.bodyCols < 2)) sec.bodyCols = 2;
         if (val == 3 && (!sec.bodyCols || sec.bodyCols < 3)) sec.bodyCols = 3;
+      } else if (field === 'bulletCol') {
+        if (val == 2 && (!sec.bodyCols || sec.bodyCols < 2)) sec.bodyCols = 2;
+        if (val == 3 && (!sec.bodyCols || sec.bodyCols < 3)) sec.bodyCols = 3;
       }
 
       // Check if user is typing in an input or textarea
@@ -7321,7 +7430,7 @@
 
       // Toolbar buttons that should re-render the toolbar (to update active blue highlight or controls)
       // NEVER re-render the toolbar while the user is actively typing in text fields!
-      const toolbarControlsRequiringSync = ['layout', 'imageCol', 'bodyCols', 'bodyAlign', 'dropCap', 'titleBold', 'titleItalic', 'titleUnderline', 'titleAlign', 'topLineBold', 'topLineItalic', 'topLineAlign', 'subtitleBold', 'subtitleItalic', 'subtitleAlign', 'bulletBold', 'bulletItalic', 'bulletAlign', 'imageFit', 'captionAlign', 'showCardBorder', 'cardBorderStyle'];
+      const toolbarControlsRequiringSync = ['layout', 'imageCol', 'bulletCol', 'bodyCols', 'bodyAlign', 'dropCap', 'titleBold', 'titleItalic', 'titleUnderline', 'titleAlign', 'topLineBold', 'topLineItalic', 'topLineAlign', 'subtitleBold', 'subtitleItalic', 'subtitleAlign', 'bulletBold', 'bulletItalic', 'bulletAlign', 'imageFit', 'captionAlign', 'showCardBorder', 'cardBorderStyle'];
 
       const shouldRerenderToolbar = !isEditingText && (forceFullRerender || toolbarControlsRequiringSync.includes(field));
 
@@ -8307,6 +8416,7 @@
     // 6. BULLETS TOOLBAR
     function renderBulletsToolbarHTML(sec) {
       const curBulletSize = parseFloat(sec.bulletSize || '11') || 11;
+      const curBulletCol = sec.bulletCol || 'top';
 
       return `
         <div class="space-y-4 text-slate-100 text-xs select-none">
@@ -8314,6 +8424,23 @@
             <span class="font-bold text-purple-400 text-xs flex items-center gap-1.5">
               <i class="fa-solid fa-list text-purple-400"></i> मुख्य बिंदु एडिटर (Bullet Points)
             </span>
+          </div>
+
+          <!-- Bullet Placement / Column Selector (Top Full, Col 1, Col 2, Col 3) -->
+          <div>
+            <label class="text-slate-400 text-[10px] block mb-1 font-semibold">बुलेट पोजीशन (कॉलम / पैरा चुनें):</label>
+            <div class="grid grid-cols-4 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+              ${[
+          { id: 'top', label: 'Top Full' },
+          { id: 1, label: 'Col 1' },
+          { id: 2, label: 'Col 2' },
+          { id: 3, label: 'Col 3' }
+        ].map(opt => `
+                <button type="button" onclick="updateModalSectionField('bulletCol', ${typeof opt.id === 'string' ? `'${opt.id}'` : opt.id}, true)" class="py-1 rounded text-[10.5px] font-bold transition ${curBulletCol == opt.id ? 'bg-purple-600 text-white shadow ring-1 ring-purple-400' : 'text-slate-400 hover:text-white hover:bg-slate-900'}">
+                  ${opt.label}
+                </button>
+              `).join('')}
+            </div>
           </div>
 
           <div>
