@@ -128,6 +128,21 @@
       margin-bottom: 0 !important;
     }
 
+    /* In Col 3 mode, the pre-anchor <p> spans Col 1 -> Col 2 (fragmented multicol block), where Chromium ignores text-align-last: justify;
+       use a zero-height inline-block ::after spacer to force 100% edge-to-edge justification on Col 2's bottom line */
+    [data-split-mode="col3"] .story-paragraph.story-cont-col {
+      margin-bottom: -1.38em !important;
+    }
+
+    [data-split-mode="col3"] .story-paragraph.story-cont-col::after {
+      content: "";
+      display: inline-block;
+      width: 100%;
+      height: 0;
+      line-height: 0;
+      font-size: 0;
+    }
+
     .story-paragraph+.story-paragraph {
       text-indent: 1.2em;
     }
@@ -6031,19 +6046,26 @@
         const scaleX = (container.offsetWidth > 0 && colR.width > 0) ? (colR.width / container.offsetWidth) : 1;
         const scaleY = (container.offsetHeight > 0 && colR.height > 0) ? (colR.height / container.offsetHeight) : scaleX;
         const bottoms = new Array(colCount).fill(0);
+        const lastLineWidths = new Array(colCount).fill(0);
         flow.querySelectorAll('.story-paragraph').forEach(p => {
           const range = document.createRange();
           range.selectNodeContents(p);
           Array.from(range.getClientRects()).forEach(r => {
-            if (r.width <= 0 || r.height <= 0) return;
+            if (r.width <= 1 || r.height <= 3) return;
             const x = (r.left - colR.left) / scaleX;
             const b = (r.bottom - colR.top) / scaleY;
+            const w = r.width / scaleX;
             let idx = Math.floor((x + 2) / (unscaledColW + gutter * 0.5));
             idx = Math.max(0, Math.min(colCount - 1, idx));
-            if (b > bottoms[idx]) bottoms[idx] = b;
+            if (b > bottoms[idx] + 1.5) {
+              bottoms[idx] = b;
+              lastLineWidths[idx] = w;
+            } else if (Math.abs(b - bottoms[idx]) <= 1.5) {
+              lastLineWidths[idx] = Math.max(lastLineWidths[idx], w);
+            }
           });
         });
-        return { colR, scaleX, scaleY, bottoms };
+        return { colR, scaleX, scaleY, bottoms, lastLineWidths };
       };
 
       const getAnchorColIdx = (el, colR, scaleX) => {
@@ -6198,12 +6220,12 @@
       };
 
       const measure = () => {
-        const { colR, scaleX, bottoms } = getColBottoms();
+        const { colR, scaleX, bottoms, lastLineWidths } = getColBottoms();
 
         // Anchor MUST sit exactly at the top of its chosen column (Col 2 => idx 1, Col 3 => idx 2)
         const photoIdx = getAnchorColIdx(photo, colR, scaleX);
-        if (photoIdx < preCount) return { g: -99999, diff: 99999, preTotal: 0, photoIdx, valid: false };
-        if (photoIdx > preCount) return { g: 99999, diff: 99999, preTotal: 99999, photoIdx, valid: false };
+        if (photoIdx < preCount) return { g: -99999, diff: 99999, preTotal: 0, photoIdx, preLastFill: 0, valid: false };
+        if (photoIdx > preCount) return { g: 99999, diff: 99999, preTotal: 99999, photoIdx, preLastFill: 0, valid: false };
 
         const preBottoms = preCols.map(c => bottoms[c]);
         const postBottoms = postCols.map(c => bottoms[c]);
@@ -6214,12 +6236,14 @@
         const allFilled = bottoms.every(b => b > 0);
         const active = bottoms.filter(b => b > 0);
         const diff = active.length >= 2 ? (Math.max(...active) - Math.min(...active)) : 999;
+        const preLastFill = unscaledColW > 0 ? (lastLineWidths[preCount - 1] / unscaledColW) : 1;
 
         return {
           g: preAvg - postAvg,
           diff: allFilled ? diff : diff + 500,
           preTotal,
           photoIdx,
+          preLastFill,
           valid: allFilled && photoIdx === preCount
         };
       };
@@ -6262,16 +6286,19 @@
         for (let s = winStart; s <= winEnd; s++) {
           const st = stats[s];
           const nextSt = stats[s + 1];
-          const isLineEnd = words[s - 1].isParaEnd || !nextSt || (nextSt.preTotal > st.preTotal + 2) || (nextSt.photoIdx > st.photoIdx);
+          const isParaBreak = words[s - 1].isParaEnd;
+          const isLineEnd = isParaBreak || !nextSt || (nextSt.preTotal > st.preTotal + 2) || (nextSt.photoIdx > st.photoIdx);
+          const isFullLine = isParaBreak || (isLineEnd && st.preLastFill >= 0.80);
           const alignErr = st.diff <= sameLineTol ? 0 : st.diff;
           // PRIORITY 1: Equal column bottoms (same line count across all columns!)
-          // PRIORITY 2: True full line-end (zero trailing gap)
+          // PRIORITY 2: True full line-end (never a short half-empty last line like 45% wide)
           // PRIORITY 3: Exact sub-pixel diff, closest to natural anchor height, & zero word-spacing tweak
+          const linePenalty = isFullLine ? 0 : (isLineEnd ? 2000 : 5000);
           const score = st.valid
-            ? (alignErr * 10000 + (isLineEnd ? 0 : 500) + st.diff * 10 + Math.abs(targetLines - baseLines) * 20 + Math.abs(wordSpacingPx) * 40)
+            ? (alignErr * 10000 + linePenalty + st.diff * 10 + Math.abs(targetLines - baseLines) * 20 + Math.abs(wordSpacingPx) * 40)
             : (1e6 + st.diff);
           if (!bestCand || score < bestCand.score - 0.1 || (Math.abs(score - bestCand.score) <= 0.1 && s > bestCand.s)) {
-            bestCand = { s, targetLines, wordSpacingPx, diff: st.diff, valid: st.valid, isLineEnd, score };
+            bestCand = { s, targetLines, wordSpacingPx, diff: st.diff, valid: st.valid, isLineEnd, isFullLine, preLastFill: st.preLastFill, score };
           }
         }
         return bestCand;
@@ -6286,14 +6313,13 @@
         if (cand && (!overall || cand.score < overall.score)) {
           overall = cand;
         }
-        if (cand && cand.valid && cand.diff <= sameLineTol && cand.isLineEnd) {
-          break; // Exact same-line alignment + full line-end achieved at closest height!
+        if (cand && cand.valid && cand.diff <= sameLineTol && cand.isFullLine) {
+          break; // Exact same-line alignment + full 100% edge-to-edge line-end achieved!
         }
       }
 
-      // Optical broadsheet tracking fallback: ONLY runs if totalLines % colCount !== 0 left a real line discrepancy (> sameLineTol),
-      // applies an imperceptible word-spacing tweak (-1.5px..+1.5px) so ALL columns end on the EXACT same baseline!
-      if (!overall || !overall.valid || overall.diff > sameLineTol) {
+      // Optical broadsheet tracking fallback: runs if columns are uneven OR the pre-anchor last line is short/not a true full line-end!
+      if (!overall || !overall.valid || overall.diff > sameLineTol || !overall.isFullLine) {
         const wsCandidates = [-0.5, 0.5, -1.0, 1.0, -1.5, 1.5];
         outerWs:
         for (const ws of wsCandidates) {
@@ -6304,12 +6330,9 @@
             if (cand && (!overall || cand.score < overall.score)) {
               overall = cand;
             }
-            if (cand && cand.valid && cand.diff <= sameLineTol && cand.isLineEnd) {
+            if (cand && cand.valid && cand.diff <= sameLineTol && cand.isFullLine) {
               break outerWs;
             }
-          }
-          if (overall && overall.valid && overall.diff <= sameLineTol) {
-            break outerWs;
           }
         }
       }
