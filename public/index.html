@@ -5977,13 +5977,13 @@
         const innerBudget = Math.max(0, extra - desiredMB);
 
         let gapExtra = 0;
-        if (list && itemCount > 1 && innerBudget > 8) {
-          const perGap = Math.min(3.5, Math.floor((innerBudget * 0.35) / (itemCount - 1) * 2) / 2);
+        if (list && itemCount > 1 && innerBudget > 6) {
+          const perGap = Math.min(6, Math.floor((innerBudget * 0.35) / (itemCount - 1) * 2) / 2);
           list.style.gap = `${(2 + perGap).toFixed(1)}px`;
           gapExtra = perGap * (itemCount - 1);
         }
         const padBudget = Math.max(0, innerBudget - gapExtra);
-        const padEach = Math.min(12, Math.max(0, padBudget / 2));
+        const padEach = Math.min(16, Math.max(0, padBudget / 2));
         box.style.paddingTop = `${(4 + padEach).toFixed(2)}px`;
         box.style.paddingBottom = `${(4 + padEach).toFixed(2)}px`;
 
@@ -6158,13 +6158,21 @@
         textNode.nodeValue = prefixText;
         p.insertBefore(wsSpan, textNode.nextSibling);
 
-        // Helper: check if ws keeps the last line on the same single line without wrapping or moving the anchor
+        // Helper: check if ws keeps wsSpan on the exact same single line without wrapping or moving the anchor
         const fitsWithoutWrap = (wsVal) => {
           wsSpan.style.wordSpacing = `${wsVal.toFixed(2)}px`;
           const afterMeas = getColBottoms();
           const afterAnchorIdx = getAnchorColIdx(anchorEl, afterMeas.colR, afterMeas.scaleX);
           const afterBottom = afterMeas.bottoms[targetColIdx] || 0;
-          return afterAnchorIdx === targetColIdx + 1 && afterBottom <= beforeBottom + 2.5;
+          if (afterAnchorIdx !== targetColIdx + 1 || afterBottom > beforeBottom + 2.5) return false;
+          // Also verify wsSpan itself did not wrap onto a 2nd line
+          const sr = wsSpan.getClientRects();
+          if (sr.length > 1) {
+            const firstTop = (sr[0].top - afterMeas.colR.top) / afterMeas.scaleY;
+            const lastTop = (sr[sr.length - 1].top - afterMeas.colR.top) / afterMeas.scaleY;
+            if (Math.abs(lastTop - firstTop) > 4.5) return false;
+          }
+          return true;
         };
 
         // Measure natural gap under ws-justified
@@ -6204,8 +6212,8 @@
       };
 
       const tol = 1.5;
-      // Same-line tolerance: Devanagari <strong> / float-right adds ~2-3.5px to Col 1's bounding box even when all columns have the EXACT same line count
-      const sameLineTol = 4.2;
+      // Same-line tolerance: Devanagari <strong> / float-right adds ~2-5px to Col 1's bounding box even when all columns have the EXACT same line count
+      const sameLineTol = 5.5;
 
       // ---- DUAL ANCHOR MODE: Col 2 anchor AND Col 3 anchor simultaneously (e.g. Photo in Col 2 + Bullets in Col 3) ----
       if (mode === 'col2-col3' && colCount >= 3) {
@@ -6408,8 +6416,8 @@
           if (measure().g <= tol) { s0 = mid; lo = mid + 1; } else { hi = mid - 1; }
         }
 
-        const winStart = Math.max(1, s0 - 8);
-        const winEnd = Math.min(N - 1, s0 + 8);
+        const winStart = Math.max(1, s0 - 15);
+        const winEnd = Math.min(N - 1, s0 + 15);
         const stats = {};
         for (let s = winStart; s <= Math.min(N - 1, winEnd + 1); s++) {
           applySplit(s, wordSpacingPx);
@@ -6427,7 +6435,7 @@
           // PRIORITY 1: Equal column bottoms (same line count across all columns!)
           // PRIORITY 2: True full line-end (never a short half-empty last line like 45% wide)
           // PRIORITY 3: Exact sub-pixel diff, closest to natural anchor height, & zero word-spacing tweak
-          const linePenalty = isFullLine ? 0 : (isLineEnd ? 2000 : 5000);
+          const linePenalty = isFullLine ? 0 : (st.preLastFill < 0.55 ? 35000 : (isLineEnd ? 2500 : 8000));
           const score = st.valid
             ? (alignErr * 10000 + linePenalty + st.diff * 10 + Math.abs(targetLines - baseLines) * 20 + Math.abs(wordSpacingPx) * 40)
             : (1e6 + st.diff);
@@ -6454,7 +6462,7 @@
 
       // Optical broadsheet tracking fallback: runs if columns are uneven OR the pre-anchor last line is short/not a true full line-end!
       if (!overall || !overall.valid || overall.diff > sameLineTol || !overall.isFullLine) {
-        const wsCandidates = [-0.6, 0.6, -1.2, 1.2];
+        const wsCandidates = [-0.4, 0.4, -0.8, 0.8, -1.2, 1.2, -1.6, 1.6];
         outerWs:
         for (const ws of wsCandidates) {
           for (const offset of lineOffsets) {
@@ -7487,6 +7495,7 @@
       });
       if (document.fonts && document.fonts.ready) {
         document.fonts.ready.then(() => {
+          broadsheetSplitCache.clear();
           balanceAllMultiColumnSections(canvas);
           runBroadsheetSpatial2DPacking();
           restoreScroll();
