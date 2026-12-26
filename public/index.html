@@ -6344,7 +6344,7 @@
 
       const cacheKey = [
         sec.id, mode, colCount, unscaledColW.toFixed(1), lineHeight.toFixed(2),
-        baseH, photoOverhead, img ? 1 : 0, sec.caption || '', sec.bullets || '', sec.bulletCol || 'top',
+        baseH, photoOverhead, img ? 1 : 0, bulletRawH, sec.caption || '', sec.bulletCol || 'top',
         sec.bulletSize || '', sec.location || '', sec.dropCap === true ? 1 : 0,
         sec.bodyFont || '', sec.bodySize || '', sec.bodyAlign || '', sec.content || ''
       ].join('|');
@@ -6371,8 +6371,8 @@
           if (measure().g <= tol) { s0 = mid; lo = mid + 1; } else { hi = mid - 1; }
         }
 
-        const winStart = Math.max(1, s0 - 14);
-        const winEnd = Math.min(N - 1, s0 + 14);
+        const winStart = Math.max(1, s0 - 8);
+        const winEnd = Math.min(N - 1, s0 + 8);
         const stats = {};
         for (let s = winStart; s <= Math.min(N - 1, winEnd + 1); s++) {
           applySplit(s, wordSpacingPx);
@@ -6417,7 +6417,7 @@
 
       // Optical broadsheet tracking fallback: runs if columns are uneven OR the pre-anchor last line is short/not a true full line-end!
       if (!overall || !overall.valid || overall.diff > sameLineTol || !overall.isFullLine) {
-        const wsCandidates = [-0.5, 0.5, -1.0, 1.0, -1.5, 1.5];
+        const wsCandidates = [-0.6, 0.6, -1.2, 1.2];
         outerWs:
         for (const ws of wsCandidates) {
           for (const offset of lineOffsets) {
@@ -7742,6 +7742,15 @@
       }
     }
 
+    let modalPreviewDebounceTimer = null;
+    function debouncedUpdateModalPreviewPaperSlot(sec, delayMs = 160) {
+      if (modalPreviewDebounceTimer) clearTimeout(modalPreviewDebounceTimer);
+      modalPreviewDebounceTimer = setTimeout(() => {
+        modalPreviewDebounceTimer = null;
+        updateModalPreviewPaperSlot(sec);
+      }, delayMs);
+    }
+
     let modalCanvasDebounceTimer = null;
     function debouncedRenderActiveCanvasPage() {
       if (modalCanvasDebounceTimer) clearTimeout(modalCanvasDebounceTimer);
@@ -7756,7 +7765,16 @@
           viewport.scrollTop = prevScrollTop;
           viewport.scrollLeft = prevScrollLeft;
         }
-      }, 250);
+      }, 420);
+    }
+
+    let modalAutoSaveDebounceTimer = null;
+    function debouncedModalAutoSave() {
+      if (modalAutoSaveDebounceTimer) clearTimeout(modalAutoSaveDebounceTimer);
+      modalAutoSaveDebounceTimer = setTimeout(() => {
+        modalAutoSaveDebounceTimer = null;
+        autoSave();
+      }, 500);
     }
 
     function updateModalSectionField(field, val, forceFullRerender = false) {
@@ -7810,7 +7828,34 @@
       }
 
       // 1. Live update left preview paper slot without touching right toolbar or focus
-      updateModalPreviewPaperSlot(sec);
+      // When typing/deleting in heavy multi-column text fields (bullets / content), debounce the expensive DOM balancer
+      // so every keystroke & backspace stays 60fps instant with ZERO hang!
+      const heavyTypingFields = ['bullets', 'content', 'caption', 'caption2', 'caption3', 'location'];
+      if (isEditingText && !forceFullRerender && heavyTypingFields.includes(field)) {
+        // For bullets, update existing bullet list text in-place immediately for instant visual feedback, then re-balance after 180ms pause
+        if (field === 'bullets') {
+          const paperWrap = document.getElementById('modalSlotPaperWrap');
+          const existingBulletList = paperWrap ? paperWrap.querySelector('.col-bullets-list') : null;
+          const items = (val || '').split(/\n+/).map(b => b.trim()).filter(Boolean);
+          if (existingBulletList && items.length > 0) {
+            const bulletColor = sec.bulletColor || '#dc2626';
+            const font = sec.bulletFont || "'Martel', serif";
+            const size = sec.bulletSize || '11px';
+            const align = sec.bulletAlign || 'left';
+            const isBold = sec.bulletBold !== false;
+            const isItalic = sec.bulletItalic === true;
+            const textStyle = `font-family: ${font}; font-size: ${size}; text-align: ${align}; font-weight: ${isBold ? '700' : '400'}; font-style: ${isItalic ? 'italic' : 'normal'};`;
+            existingBulletList.innerHTML = items.map(item => {
+              const cleanText = item.replace(/^[■•\-\*]\s*/, '');
+              return `<div class="flex items-start gap-1.5 text-slate-900 leading-snug" style="${textStyle}"><span class="inline-block w-2 h-2 mt-1 shrink-0" style="background-color: ${bulletColor};"></span><span class="flex-1">${cleanText}</span></div>`;
+            }).join('');
+          }
+        }
+        debouncedUpdateModalPreviewPaperSlot(sec, 180);
+      } else {
+        if (modalPreviewDebounceTimer) { clearTimeout(modalPreviewDebounceTimer); modalPreviewDebounceTimer = null; }
+        updateModalPreviewPaperSlot(sec);
+      }
 
       // 2. Keep sidebar in sync
       if (!isEditingText && ['layout', 'imageCol', 'bodyCols'].includes(field)) {
@@ -7820,7 +7865,11 @@
       // 3. Debounce background broadsheet canvas render (preserves scroll & focus)
       debouncedRenderActiveCanvasPage();
 
-      autoSave();
+      if (isEditingText) {
+        debouncedModalAutoSave();
+      } else {
+        autoSave();
+      }
     }
 
     function syncModalPreviewElement(sec, field, val) {
