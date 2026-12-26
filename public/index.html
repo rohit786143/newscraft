@@ -8419,6 +8419,82 @@
                 </button>
                 ${sec.image2 ? `
                   <button type="button" onclick="removeModalImage2()" class="px-2 py-1 bg-red-950/80 hover:bg-red-800 text-red-300 hover:text-white rounded text-[10.5px] border border-red-800 transition cursor-pointer" title="फ़ोटो 2 हटाएं">
+                    ✕ हटाएं
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+
+            <!-- Image 2 URL -->
+            <div>
+              <label class="text-slate-300 text-[10px] font-semibold block mb-1">फ़ोटो 2 वेब लिंक (Image 2 URL):</label>
+              <input type="text" value="${escapeHtmlForAttr(sec.image2 || '')}" oninput="updateModalSectionField('image2', this.value, true)" placeholder="https://..." class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono text-xs focus:border-indigo-500 outline-none">
+            </div>
+
+            <!-- Caption 2 -->
+            <div>
+              <label class="text-slate-300 text-[10px] font-semibold block mb-1">फ़ोटो 2 कैप्शन (Caption 2):</label>
+              <input type="text" value="${escapeHtmlForAttr(sec.caption2 || '')}" oninput="updateModalSectionField('caption2', this.value)" placeholder="फोटो 2: विवरण व संदर्भ..." class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-medium text-xs focus:border-indigo-500 outline-none">
+            </div>
+
+            <!-- Height for Image 2 -->
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label class="text-slate-400 text-[10px] font-semibold">फ़ोटो 2 ऊंचाई (Height):</label>
+                <span class="text-indigo-400 font-mono font-bold text-[10px]">${sec.image2Height || 180}px</span>
+              </div>
+              <input type="range" min="60" max="400" step="10" value="${sec.image2Height || 180}" oninput="updateModalSectionField('image2Height', parseInt(this.value, 10), true)" class="w-full accent-indigo-500 h-1.5 rounded cursor-pointer">
+            </div>
+          </div>
+
+          <!-- COLUMN 3 PHOTO (PHOTO FOR COL 3 TOP) -->
+          <div class="pt-3 border-t-2 border-emerald-500/40 bg-slate-950/70 p-3 rounded-xl border border-slate-800 space-y-3">
+            <div class="flex items-center justify-between pb-1.5 border-b border-slate-800">
+              <div class="flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span class="font-bold text-emerald-400 text-xs">📸 तीसरी फ़ोटो (कॉलम 3 टॉप)</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <input type="file" id="modalImg3UploadInput" accept="image/*" onchange="handleModalImage3Upload(this)" class="hidden">
+                <button type="button" onclick="document.getElementById('modalImg3UploadInput').click()" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded text-[11px] shadow transition flex items-center gap-1 cursor-pointer">
+                  <i class="fa-solid fa-cloud-arrow-up text-[10px]"></i> <span>📁 फ़ोटो 3 अपलोड</span>
+                </button>
+                ${sec.image3 ? `
+                  <button type="button" onclick="removeModalImage3()" class="px-2 py-1 bg-red-950/80 hover:bg-red-800 text-red-300 hover:text-white rounded text-[10.5px] border border-red-800 transition cursor-pointer" title="फ़ोटो 3 हटाएं">
+                    ✕ हटाएं
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+
+            <!-- Image 3 URL -->
+            <div>
+              <label class="text-slate-300 text-[10px] font-semibold block mb-1">फ़ोटो 3 वेब लिंक (Image 3 URL):</label>
+              <input type="text" value="${escapeHtmlForAttr(sec.image3 || '')}" oninput="updateModalSectionField('image3', this.value, true)" placeholder="https://..." class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono text-xs focus:border-emerald-500 outline-none">
+            </div>
+
+            <!-- Caption 3 -->
+            <div>
+              <label class="text-slate-300 text-[10px] font-semibold block mb-1">फ़ोटो 3 कैप्शन (Caption 3):</label>
+              <input type="text" value="${escapeHtmlForAttr(sec.caption3 || '')}" oninput="updateModalSectionField('caption3', this.value)" placeholder="फोटो 3: विवरण व संदर्भ..." class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-medium text-xs focus:border-emerald-500 outline-none">
+            </div>
+
+            <!-- Height for Image 3 -->
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label class="text-slate-400 text-[10px] font-semibold">फ़ोटो 3 ऊंचाई (Height):</label>
+                <span class="text-emerald-400 font-mono font-bold text-[10px]">${sec.image3Height || 180}px</span>
+              </div>
+              <input type="range" min="60" max="400" step="10" value="${sec.image3Height || 180}" oninput="updateModalSectionField('image3Height', parseInt(this.value, 10), true)" class="w-full accent-emerald-500 h-1.5 rounded cursor-pointer">
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // 6. BULLETS TOOLBAR
+    function renderBulletsToolbarHTML(sec) {
+      const curBulletSize = parseFloat(sec.bulletSize || '11') || 11;
       const curBulletCol = sec.bulletCol || 'top';
 
       return `
