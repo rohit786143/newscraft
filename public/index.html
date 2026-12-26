@@ -120,17 +120,14 @@
       widows: 1 !important;
     }
 
-    /* Continuing paragraph split across column break (Col 2 Top / Col 3 Top / Per-Col Bullets): force 100% edge-to-edge last line */
+    /* Continuing paragraph split across column break (Col 2 Top / Col 3 Top / Per-Col Bullets):
+       keep text-align-last: left so justifyContColLastLine's exact binary-search word-spacing always stretches the last line to 0.5px of the right edge
+       (avoids Chromium's inconsistent text-align-last: justify inside multi-column layouts) */
     .story-paragraph.story-cont-col {
       text-align: justify !important;
       text-justify: inter-word !important;
-      text-align-last: justify !important;
-      margin-bottom: 0 !important;
-    }
-
-    /* When exact per-word last-line justification span is active, disable CSS text-align-last so word-spacing is 100% honored */
-    .story-paragraph.story-cont-col.ws-justified {
       text-align-last: left !important;
+      margin-bottom: 0 !important;
     }
 
     .story-paragraph+.story-paragraph {
@@ -5889,7 +5886,7 @@
       const color = sec.bodyColor || '#111111';
       const align = sec.bodyAlign || 'justify';
       const styleStr = `font-family: ${font}; font-size: ${size}; color: ${color}; text-align: ${align}; text-justify: inter-word; text-align-last: left; line-height: 1.38; margin-bottom: 4px;`;
-      const contStyle = `font-family: ${font}; font-size: ${size}; color: ${color}; text-align: justify; text-justify: inter-word; text-align-last: justify; line-height: 1.38; margin-bottom: 0px;`;
+      const contStyle = `font-family: ${font}; font-size: ${size}; color: ${color}; text-align: justify; text-justify: inter-word; text-align-last: left; line-height: 1.38; margin-bottom: 0px;`;
       let html = '';
       let curParaWords = [];
       for (let i = 0; i < wordsSlice.length; i++) {
