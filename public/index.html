@@ -123,17 +123,9 @@
     /* Continuing paragraph split across column break (Col 2 Top / Col 3 Top / Per-Col Bullets): force 100% edge-to-edge last line */
     .story-paragraph.story-cont-col {
       text-align: justify !important;
+      text-justify: inter-word !important;
       text-align-last: justify !important;
-      margin-bottom: -1.38em !important;
-    }
-
-    .story-paragraph.story-cont-col::after {
-      content: "";
-      display: inline-block;
-      width: 100%;
-      height: 0;
-      line-height: 0;
-      font-size: 0;
+      margin-bottom: 0 !important;
     }
 
     .story-paragraph+.story-paragraph {
@@ -5770,7 +5762,7 @@
       const hasBg = sec.bulletBgColor && sec.bulletBgColor !== 'transparent';
       const bgStyle = hasBg ? `background-color: ${sec.bulletBgColor}; border: 1px solid rgba(0,0,0,0.12);` : (sec.bulletBgColor === 'transparent' ? 'border: 1px solid #cbd5e1; padding: 4px 6px;' : 'background-color: #f0fdf4; border: 1px solid #bbf7d0;');
       const colStyles = isColMode
-        ? `break-inside: avoid !important; -webkit-column-break-inside: avoid !important; ${isColBreak ? 'break-before: column !important; -webkit-column-break-before: always !important;' : ''} display: block; width: 100%; box-sizing: border-box; margin-top: 0px; margin-bottom: 5px;`
+        ? `break-inside: avoid !important; -webkit-column-break-inside: avoid !important; ${isColBreak ? 'break-before: column !important; -webkit-column-break-before: always !important;' : ''} display: block; width: 100%; box-sizing: border-box; margin-top: 0px; margin-bottom: 0px;`
         : `margin-top: 4px; margin-bottom: 5px; box-sizing: border-box;`;
       const modalAttrs = isModal
         ? `onclick="setModalActiveTarget('bullets', event)" title="क्लिक करके बुलेट बिंदु एडिट करें"`
@@ -5781,7 +5773,7 @@
 
       return `
         <div class="col-bullets-block p-1.5 rounded ${activeRing}" style="${bgStyle} ${colStyles}" ${modalAttrs}>
-          <div class="space-y-1">
+          <div class="col-bullets-list flex flex-col" style="gap: 3px;">
             ${items.map(item => {
         const cleanText = item.replace(/^[■•\-\*]\s*/, '');
         return `
@@ -5955,8 +5947,74 @@
       // Preserve any Col-1 top block (Col 1 photo, Col 1 bullets, or Left/Right float)
       const col1Blocks = Array.from(flow.querySelectorAll(':scope > .col-top-col1-block, :scope > .col-float-photo-block'));
 
+      // Phase-lock any bullet box anchor to an exact integer multiple of lineHeight
+      // by distributing extra pixels evenly across symmetric inner padding + item gap + tight 5-9px marginBottom
+      // (NEVER leaves a big empty white gap below the bullet box!).
+      const snapBulletBoxToLines = (anchorEl, targetLines) => {
+        if (!anchorEl) return false;
+        const box = anchorEl.classList.contains('col-bullets-block') ? anchorEl : anchorEl.querySelector('.col-bullets-block');
+        if (!box) return false;
+        const list = box.querySelector('.col-bullets-list');
+        const itemCount = list ? list.children.length : 1;
+
+        anchorEl.style.marginBottom = '0px';
+        box.style.marginBottom = '0px';
+        box.style.paddingTop = '4px';
+        box.style.paddingBottom = '4px';
+        if (list) list.style.gap = '2px';
+
+        const minH = anchorEl.offsetHeight || 0;
+        if (minH <= 0) return false;
+        const targetTotal = targetLines * lineHeight;
+        // Require at least 4px tight marginBottom below the box
+        if (targetTotal < minH + 4) return false;
+
+        const extra = targetTotal - minH;
+        // Keep bottom margin strictly tight (4px..8.5px) — never a big blank gap
+        const desiredMB = Math.min(8.5, Math.max(4.5, extra * 0.35));
+        const innerBudget = Math.max(0, extra - desiredMB);
+
+        let gapExtra = 0;
+        if (list && itemCount > 1 && innerBudget > 8) {
+          const perGap = Math.min(3.5, Math.floor((innerBudget * 0.35) / (itemCount - 1) * 2) / 2);
+          list.style.gap = `${(2 + perGap).toFixed(1)}px`;
+          gapExtra = perGap * (itemCount - 1);
+        }
+        const padBudget = Math.max(0, innerBudget - gapExtra);
+        const padEach = Math.min(12, Math.max(0, padBudget / 2));
+        box.style.paddingTop = `${(4 + padEach).toFixed(2)}px`;
+        box.style.paddingBottom = `${(4 + padEach).toFixed(2)}px`;
+
+        const actualH = anchorEl.offsetHeight || minH;
+        const exactMB = targetTotal - actualH;
+        if (exactMB < 3 || exactMB > 11) {
+          // Re-clamp margin tightly to [4, 9] if box rounding drifted
+          const clampedMB = Math.max(4, Math.min(9, exactMB));
+          anchorEl.style.marginBottom = `${clampedMB.toFixed(2)}px`;
+        } else {
+          anchorEl.style.marginBottom = `${exactMB.toFixed(2)}px`;
+        }
+        return true;
+      };
+
       const snapBlockToLines = (el, minMargin = 4) => {
         if (!el) return;
+        const hasImg = Boolean(el.querySelector('img'));
+        if (!hasImg && (el.classList.contains('col-bullets-block') || el.querySelector('.col-bullets-block'))) {
+          el.style.marginBottom = '0px';
+          const box = el.classList.contains('col-bullets-block') ? el : el.querySelector('.col-bullets-block');
+          if (box) {
+            box.style.paddingTop = '4px';
+            box.style.paddingBottom = '4px';
+            const list = box.querySelector('.col-bullets-list');
+            if (list) list.style.gap = '2px';
+          }
+          const minH = el.offsetHeight || 0;
+          if (minH > 0) {
+            const lines = Math.max(1, Math.ceil((minH + 4.5) / lineHeight - 0.02));
+            if (snapBulletBoxToLines(el, lines)) return;
+          }
+        }
         el.style.marginBottom = '0px';
         const rawH = el.offsetHeight || 0;
         if (rawH <= 0) return;
@@ -5995,6 +6053,8 @@
       };
 
       const tol = 1.5;
+      // Same-line tolerance: Devanagari <strong> / float-right adds ~2-3.5px to Col 1's bounding box even when all columns have the EXACT same line count
+      const sameLineTol = 4.2;
 
       // ---- DUAL ANCHOR MODE: Col 2 anchor AND Col 3 anchor simultaneously (e.g. Photo in Col 2 + Bullets in Col 3) ----
       if (mode === 'col2-col3' && colCount >= 3) {
@@ -6087,6 +6147,7 @@
       // Measure non-img overhead inside anchor (border, padding, caption, and any stacked bullets)
       let photoOverhead = capH;
       let bulletBaseLines = 0;
+      let bulletMinLines = 1;
       let bulletRawH = 0;
       if (img) {
         const curImgH = parseFloat(img.style.height) || baseH;
@@ -6094,9 +6155,17 @@
         photoOverhead = Math.max(0, (photo.offsetHeight || curImgH) - curImgH);
       } else {
         photo.style.marginBottom = '0px';
+        const bBox = photo.querySelector('.col-bullets-block');
+        if (bBox) {
+          bBox.style.paddingTop = '4px';
+          bBox.style.paddingBottom = '4px';
+          const bList = bBox.querySelector('.col-bullets-list');
+          if (bList) bList.style.gap = '2px';
+        }
         bulletRawH = photo.offsetHeight || 0;
-        bulletBaseLines = Math.max(1, Math.ceil((bulletRawH + 4) / lineHeight - 0.02));
-        snapBlockToLines(photo, 4);
+        bulletMinLines = Math.max(1, Math.ceil((bulletRawH + 4.5) / lineHeight - 0.02));
+        bulletBaseLines = bulletMinLines;
+        snapBulletBoxToLines(photo, bulletBaseLines);
       }
       const desiredMargin = 5;
       const baseLines = img ? Math.max(3, Math.round((baseH + photoOverhead + desiredMargin) / lineHeight)) : bulletBaseLines;
@@ -6112,20 +6181,20 @@
           const exactMargin = Math.max(2, targetTotal - actualRaw);
           photo.style.marginBottom = `${exactMargin.toFixed(2)}px`;
         } else {
-          // Pure bullet anchor: NEVER add a big white gap below bullets — keep a tight 4px-10px snap margin only
-          photo.style.marginBottom = '0px';
-          const actualRaw = photo.offsetHeight || bulletRawH;
-          const rem = (lineHeight - (actualRaw % lineHeight)) % lineHeight;
-          const tightMargin = (rem >= 3 && rem <= 10) ? rem : 5;
-          photo.style.marginBottom = `${tightMargin.toFixed(2)}px`;
+          // Pure bullet anchor: phase-lock to exact integer lineHeight using symmetric box padding + tight 4.5-9px margin
+          if (!snapBulletBoxToLines(photo, targetLines)) {
+            snapBulletBoxToLines(photo, bulletMinLines);
+          }
         }
       };
 
       const keepSet = new Set([...col1Blocks, photo]);
-      const applySplit = (s) => {
+      const applySplit = (s, wordSpacingPx = 0) => {
         Array.from(flow.children).forEach(ch => { if (!keepSet.has(ch)) ch.remove(); });
         photo.insertAdjacentHTML('beforebegin', formatBroadsheetColWordsHTML(sec, words.slice(0, s), true, false));
         photo.insertAdjacentHTML('afterend', formatBroadsheetColWordsHTML(sec, words.slice(s), false, true));
+        const wsStr = Math.abs(wordSpacingPx) > 0.01 ? `${wordSpacingPx.toFixed(2)}px` : '';
+        flow.querySelectorAll('.story-paragraph').forEach(p => { p.style.wordSpacing = wsStr; });
       };
 
       const measure = () => {
@@ -6166,18 +6235,18 @@
       const cached = broadsheetSplitCache.get(cacheKey);
       if (cached) {
         setAnchorToLines(cached.targetLines);
-        applySplit(cached.s);
+        applySplit(cached.s, cached.wordSpacingPx || 0);
         const m = measure();
-        if (m.valid && m.diff <= tol) return true;
+        if (m.valid && m.diff <= sameLineTol) return true;
       }
 
-      // For a given anchor height, binary search the balance boundary
-      // and scan the local +/-14 word window to pick a TRUE FULL LINE-END split (zero trailing space).
-      const searchSplitForHeight = (targetLines) => {
+      // For a given anchor height & subtle optical word-spacing, binary search the balance boundary
+      // and scan the local +/-14 word window to pick a TRUE FULL LINE-END split with EQUAL column bottoms.
+      const searchSplitForHeight = (targetLines, wordSpacingPx = 0) => {
         let lo = 1, hi = N - 1, s0 = 1;
         while (lo <= hi) {
           const mid = (lo + hi) >> 1;
-          applySplit(mid);
+          applySplit(mid, wordSpacingPx);
           if (measure().g <= tol) { s0 = mid; lo = mid + 1; } else { hi = mid - 1; }
         }
 
@@ -6185,7 +6254,7 @@
         const winEnd = Math.min(N - 1, s0 + 14);
         const stats = {};
         for (let s = winStart; s <= Math.min(N - 1, winEnd + 1); s++) {
-          applySplit(s);
+          applySplit(s, wordSpacingPx);
           stats[s] = measure();
         }
 
@@ -6194,36 +6263,61 @@
           const st = stats[s];
           const nextSt = stats[s + 1];
           const isLineEnd = words[s - 1].isParaEnd || !nextSt || (nextSt.preTotal > st.preTotal + 2) || (nextSt.photoIdx > st.photoIdx);
-          const alignErr = st.diff <= tol ? 0 : st.diff;
-          // Strongly require BOTH equal column bottoms AND a true full line-end (never a short half-empty last line)
+          const alignErr = st.diff <= sameLineTol ? 0 : st.diff;
+          // PRIORITY 1: Equal column bottoms (same line count across all columns!)
+          // PRIORITY 2: True full line-end (zero trailing gap)
+          // PRIORITY 3: Exact sub-pixel diff, closest to natural anchor height, & zero word-spacing tweak
           const score = st.valid
-            ? (alignErr * 1000 + (isLineEnd ? 0 : 25000) + Math.abs(targetLines - baseLines) * 5)
+            ? (alignErr * 10000 + (isLineEnd ? 0 : 500) + st.diff * 10 + Math.abs(targetLines - baseLines) * 20 + Math.abs(wordSpacingPx) * 40)
             : (1e6 + st.diff);
           if (!bestCand || score < bestCand.score - 0.1 || (Math.abs(score - bestCand.score) <= 0.1 && s > bestCand.s)) {
-            bestCand = { s, targetLines, diff: st.diff, valid: st.valid, isLineEnd, score };
+            bestCand = { s, targetLines, wordSpacingPx, diff: st.diff, valid: st.valid, isLineEnd, score };
           }
         }
         return bestCand;
       };
 
-      const lineOffsets = img ? [0, 1, -1, 2, -2, 3, -3] : [0];
+      const lineOffsets = img ? [0, 1, -1, 2, -2, 3, -3] : [0, 1];
       let overall = null;
       for (const offset of lineOffsets) {
-        const targetLines = img ? Math.max(3, baseLines + offset) : Math.max(bulletBaseLines, baseLines + offset);
+        const targetLines = img ? Math.max(3, baseLines + offset) : Math.max(bulletMinLines, baseLines + offset);
         setAnchorToLines(targetLines);
-        const cand = searchSplitForHeight(targetLines);
+        const cand = searchSplitForHeight(targetLines, 0);
         if (cand && (!overall || cand.score < overall.score)) {
           overall = cand;
         }
-        if (cand && cand.valid && cand.diff <= tol && cand.isLineEnd) {
-          break; // Exact sub-pixel alignment + full line-end achieved at closest height!
+        if (cand && cand.valid && cand.diff <= sameLineTol && cand.isLineEnd) {
+          break; // Exact same-line alignment + full line-end achieved at closest height!
+        }
+      }
+
+      // Optical broadsheet tracking fallback: ONLY runs if totalLines % colCount !== 0 left a real line discrepancy (> sameLineTol),
+      // applies an imperceptible word-spacing tweak (-1.5px..+1.5px) so ALL columns end on the EXACT same baseline!
+      if (!overall || !overall.valid || overall.diff > sameLineTol) {
+        const wsCandidates = [-0.5, 0.5, -1.0, 1.0, -1.5, 1.5];
+        outerWs:
+        for (const ws of wsCandidates) {
+          for (const offset of lineOffsets) {
+            const targetLines = img ? Math.max(3, baseLines + offset) : Math.max(bulletMinLines, baseLines + offset);
+            setAnchorToLines(targetLines);
+            const cand = searchSplitForHeight(targetLines, ws);
+            if (cand && (!overall || cand.score < overall.score)) {
+              overall = cand;
+            }
+            if (cand && cand.valid && cand.diff <= sameLineTol && cand.isLineEnd) {
+              break outerWs;
+            }
+          }
+          if (overall && overall.valid && overall.diff <= sameLineTol) {
+            break outerWs;
+          }
         }
       }
 
       if (overall) {
         setAnchorToLines(overall.targetLines);
-        applySplit(overall.s);
-        broadsheetSplitCache.set(cacheKey, { s: overall.s, targetLines: overall.targetLines });
+        applySplit(overall.s, overall.wordSpacingPx || 0);
+        broadsheetSplitCache.set(cacheKey, { s: overall.s, targetLines: overall.targetLines, wordSpacingPx: overall.wordSpacingPx || 0 });
         if (broadsheetSplitCache.size > 300) broadsheetSplitCache.delete(broadsheetSplitCache.keys().next().value);
       }
       return true;
@@ -6387,10 +6481,22 @@
 
       // Unified multi-column story builder: places optional Col 1 / Col 2 / Col 3 top blocks (photos and/or bullets)
       // and wires data-split-mode so balanceColTopSplitLayout keeps ALL column bottoms 100% aligned!
-      const renderColumnsFlowHTML = (col1ExtraHTML = '', col2ExtraHTML = '', col3ExtraHTML = '', extraContainerClass = '') => {
+      const renderColumnsFlowHTML = (col1ExtraHTML = '', col2ExtraHTML = '', col3ExtraHTML = '', extraContainerClass = '', col1FloatHTML = '') => {
         const c1Block = (col1ExtraHTML || col1BulletsHTML)
           ? `<div class="col-top-col1-block" style="break-inside: avoid !important; -webkit-column-break-inside: avoid !important; display: block; width: 100%; box-sizing: border-box;">${col1ExtraHTML}${col1BulletsHTML}</div>`
           : '';
+        // When BOTH Col 1 bullets/photo AND a float photo (Right/Left Float) exist, inject the float inside the first <p>
+        // so Chromium CSS multi-column wraps Col 1 text beside the float instead of pushing all text into Col 2!
+        const injectFloatIntoFirstPara = (paraHtml) => {
+          if (!col1FloatHTML) return paraHtml;
+          if (!c1Block) return `${col1FloatHTML}${paraHtml}`;
+          const m = paraHtml.match(/<p\b[^>]*>/i);
+          if (m) {
+            const idx = m.index + m[0].length;
+            return paraHtml.slice(0, idx) + col1FloatHTML + paraHtml.slice(idx);
+          }
+          return `${col1FloatHTML}${paraHtml}`;
+        };
         const hasC2 = Boolean((col2ExtraHTML || col2BulletsHTML) && effectiveCols >= 2);
         const hasC3 = Boolean((col3ExtraHTML || col3BulletsHTML) && effectiveCols >= 3);
 
@@ -6407,17 +6513,17 @@
         if (hasC2 && hasC3) {
           splitMode = 'col2-col3';
           const colContent = splitBroadsheetContentForColumns(sec, effectiveCols, 0, 90, 90, colW, isModal);
-          innerFlowHTML = `${c1Block}${colContent.col1}${c2Anchor}${colContent.col2}${c3Anchor}${colContent.col3}`;
+          innerFlowHTML = `${c1Block}${injectFloatIntoFirstPara(colContent.col1)}${c2Anchor}${colContent.col2}${c3Anchor}${colContent.col3}`;
         } else if (hasC2) {
           splitMode = 'col2';
           const colContent = splitBroadsheetContentForColumns(sec, effectiveCols, 0, 90, 0, colW, isModal);
-          innerFlowHTML = `${c1Block}${colContent.col1}${c2Anchor}${colContent.col23 || (colContent.col2 + colContent.col3)}`;
+          innerFlowHTML = `${c1Block}${injectFloatIntoFirstPara(colContent.col1)}${c2Anchor}${colContent.col23 || (colContent.col2 + colContent.col3)}`;
         } else if (hasC3) {
           splitMode = 'col3';
           const colContent = splitBroadsheetContentForColumns(sec, effectiveCols, 0, 0, 90, colW, isModal);
-          innerFlowHTML = `${c1Block}${colContent.col12 || (colContent.col1 + colContent.col2)}${c3Anchor}${colContent.col3}`;
+          innerFlowHTML = `${c1Block}${injectFloatIntoFirstPara(colContent.col12 || (colContent.col1 + colContent.col2))}${c3Anchor}${colContent.col3}`;
         } else {
-          innerFlowHTML = `${c1Block}${renderParagraphsHTML(sec, sec.dropCap !== false) || '<p class="text-slate-400 italic text-xs">[मुख्य समाचार का टेक्स्ट यहाँ दिखेगा...]</p>'}`;
+          innerFlowHTML = `${c1Block}${injectFloatIntoFirstPara(renderParagraphsHTML(sec, sec.dropCap !== false) || '<p class="text-slate-400 italic text-xs">[मुख्य समाचार का टेक्स्ट यहाँ दिखेगा...]</p>')}`;
         }
 
         return `
@@ -6443,7 +6549,7 @@
         ` : '';
         return `
           ${topFullBulletsHTML}
-          ${renderColumnsFlowHTML(cutoutImgHTML, '', '', 'clearfix')}
+          ${renderColumnsFlowHTML('', '', '', 'clearfix', cutoutImgHTML)}
           ${sec.caption ? `<div class="clear-both pt-1">${renderCaptionHTML(sec, 'left')}</div>` : ''}
         `;
       }
@@ -6490,14 +6596,14 @@
       if (sec.layout === 'left-img') {
         const floatLH = Math.min(Math.max(parseInt(sec.imageHeight, 10) || 160, 60), 450);
         const floatPhotoHTML = sec.image ? `
-          <div ${isModal ? `onclick="setModalActiveTarget('image', event)"` : ''} class="col-float-photo-block float-left w-[44%] max-w-[240px] mr-2 mb-1 border border-black p-0.5 bg-white cursor-pointer transition rounded ${isModal && modalActiveTarget === 'image' ? 'outline outline-2 outline-blue-500 bg-blue-500/10' : ''}">
-            <img src="${sec.image}" alt="Photo" class="w-full object-cover" style="height: ${floatLH}px; max-height: ${floatLH}px; object-fit: ${sec.imageFit || 'cover'};">
-            ${sec.caption ? `<div class="pt-0.5" style="text-align: ${sec.captionAlign || 'center'};">${renderCaptionHTML(sec, sec.captionAlign || 'center')}</div>` : ''}
-          </div>
+          <span ${isModal ? `onclick="setModalActiveTarget('image', event)"` : ''} class="col-float-photo-block block float-left w-[44%] max-w-[240px] mr-2 mb-1 border border-black p-0.5 bg-white cursor-pointer transition rounded ${isModal && modalActiveTarget === 'image' ? 'outline outline-2 outline-blue-500 bg-blue-500/10' : ''}">
+            <img src="${sec.image}" alt="Photo" class="w-full block object-cover" style="height: ${floatLH}px; max-height: ${floatLH}px; object-fit: ${sec.imageFit || 'cover'};">
+            ${sec.caption ? `<span class="block pt-0.5" style="text-align: ${sec.captionAlign || 'center'};">${renderCaptionHTML(sec, sec.captionAlign || 'center')}</span>` : ''}
+          </span>
         ` : '';
         return `
           ${topFullBulletsHTML}
-          ${renderColumnsFlowHTML(floatPhotoHTML, '', '', 'clearfix')}
+          ${renderColumnsFlowHTML('', '', '', 'clearfix', floatPhotoHTML)}
         `;
       }
 
@@ -6505,14 +6611,14 @@
       if (sec.layout === 'right-img') {
         const floatRH = Math.min(Math.max(parseInt(sec.imageHeight, 10) || 160, 60), 450);
         const floatPhotoHTML = sec.image ? `
-          <div ${isModal ? `onclick="setModalActiveTarget('image', event)"` : ''} class="col-float-photo-block float-right w-[44%] max-w-[240px] ml-2 mb-1 border border-black p-0.5 bg-white cursor-pointer transition rounded ${isModal && modalActiveTarget === 'image' ? 'outline outline-2 outline-blue-500 bg-blue-500/10' : ''}">
-            <img src="${sec.image}" alt="Photo" class="w-full object-cover" style="height: ${floatRH}px; max-height: ${floatRH}px; object-fit: ${sec.imageFit || 'cover'};">
-            ${sec.caption ? `<div class="pt-0.5" style="text-align: ${sec.captionAlign || 'center'};">${renderCaptionHTML(sec, sec.captionAlign || 'center')}</div>` : ''}
-          </div>
+          <span ${isModal ? `onclick="setModalActiveTarget('image', event)"` : ''} class="col-float-photo-block block float-right w-[44%] max-w-[240px] ml-2 mb-1 border border-black p-0.5 bg-white cursor-pointer transition rounded ${isModal && modalActiveTarget === 'image' ? 'outline outline-2 outline-blue-500 bg-blue-500/10' : ''}">
+            <img src="${sec.image}" alt="Photo" class="w-full block object-cover" style="height: ${floatRH}px; max-height: ${floatRH}px; object-fit: ${sec.imageFit || 'cover'};">
+            ${sec.caption ? `<span class="block pt-0.5" style="text-align: ${sec.captionAlign || 'center'};">${renderCaptionHTML(sec, sec.captionAlign || 'center')}</span>` : ''}
+          </span>
         ` : '';
         return `
           ${topFullBulletsHTML}
-          ${renderColumnsFlowHTML(floatPhotoHTML, '', '', 'clearfix')}
+          ${renderColumnsFlowHTML('', '', '', 'clearfix', floatPhotoHTML)}
         `;
       }
 
@@ -6605,18 +6711,39 @@
           console.warn('Col-top split balance failed:', e);
         }
 
-        // Snap any Col 1 bullet block (without Col 2/3 split) to an exact multiple of lineHeight so baselines match
-        if (!splitBalanced) {
-          const col1BulletBlock = container.querySelector('.col-top-col1-block .col-bullets-block');
-          if (col1BulletBlock) {
-            col1BulletBlock.style.marginBottom = '0px';
-            const rawBH = col1BulletBlock.offsetHeight || 0;
-            if (rawBH > 0) {
-              const bLines = Math.max(1, Math.ceil((rawBH + 4) / lineHeight - 0.02));
-              col1BulletBlock.style.marginBottom = `${Math.max(4, bLines * lineHeight - rawBH).toFixed(2)}px`;
-            }
+        // Snap any Col 1 bullet block (without Col 2/3 split) to an exact multiple of lineHeight using symmetric padding + tight margin
+        const col1BulletBlock = !splitBalanced ? container.querySelector('.col-top-col1-block .col-bullets-block') : null;
+        const snapCol1BulletBlock = (targetLines) => {
+          if (!col1BulletBlock) return false;
+          const wrap = col1BulletBlock.closest('.col-top-col1-block') || col1BulletBlock;
+          const list = col1BulletBlock.querySelector('.col-bullets-list');
+          const itemCount = list ? list.children.length : 1;
+          wrap.style.marginBottom = '0px';
+          col1BulletBlock.style.marginBottom = '0px';
+          col1BulletBlock.style.paddingTop = '4px';
+          col1BulletBlock.style.paddingBottom = '4px';
+          if (list) list.style.gap = '2px';
+          const minH = col1BulletBlock.offsetHeight || 0;
+          if (minH <= 0) return false;
+          const targetTotal = targetLines * lineHeight;
+          if (targetTotal < minH + 4) return false;
+          const extra = targetTotal - minH;
+          const desiredMB = Math.min(8.5, Math.max(4.5, extra * 0.35));
+          const innerBudget = Math.max(0, extra - desiredMB);
+          let gapExtra = 0;
+          if (list && itemCount > 1 && innerBudget > 8) {
+            const perGap = Math.min(3.5, Math.floor((innerBudget * 0.35) / (itemCount - 1) * 2) / 2);
+            list.style.gap = `${(2 + perGap).toFixed(1)}px`;
+            gapExtra = perGap * (itemCount - 1);
           }
-        }
+          const padEach = Math.min(12, Math.max(0, (innerBudget - gapExtra) / 2));
+          col1BulletBlock.style.paddingTop = `${(4 + padEach).toFixed(2)}px`;
+          col1BulletBlock.style.paddingBottom = `${(4 + padEach).toFixed(2)}px`;
+          const actualH = col1BulletBlock.offsetHeight || minH;
+          const exactMB = Math.max(4, Math.min(9.5, targetTotal - actualH));
+          wrap.style.marginBottom = `${exactMB.toFixed(2)}px`;
+          return true;
+        };
 
         const paras = Array.from(container.querySelectorAll('.story-paragraph'));
         if (paras.length === 0) return;
@@ -6646,6 +6773,35 @@
             });
           });
           return bottoms;
+        }
+
+        // Balance Col 1 bullet block (without Col 2/3 split) across all columns using snapped box height + optical word-spacing
+        if (col1BulletBlock && !pBlock) {
+          col1BulletBlock.style.paddingTop = '4px';
+          col1BulletBlock.style.paddingBottom = '4px';
+          const minBH = col1BulletBlock.offsetHeight || 0;
+          const baseBLines = Math.max(1, Math.ceil((minBH + 4.5) / lineHeight - 0.02));
+          let bestCfg = { bLines: baseBLines, ws: 0, diff: 9999 };
+          const wsList = [0, -0.5, 0.5, -1.0, 1.0, -1.5, 1.5];
+          outerC1:
+          for (const ws of wsList) {
+            const wsStr = Math.abs(ws) > 0.01 ? `${ws.toFixed(2)}px` : '';
+            paras.forEach(p => { p.style.wordSpacing = wsStr; });
+            for (const off of [0, 1]) {
+              const tLines = baseBLines + off;
+              if (!snapCol1BulletBlock(tLines)) continue;
+              const b = measureColBottoms();
+              const allFilled = b.every(v => v > 0);
+              const diff = allFilled ? (Math.max(...b) - Math.min(...b)) : 999;
+              if (diff < bestCfg.diff - 0.1) {
+                bestCfg = { bLines: tLines, ws, diff };
+              }
+              if (diff <= 4.2) break outerC1;
+            }
+          }
+          const finalWsStr = Math.abs(bestCfg.ws) > 0.01 ? `${bestCfg.ws.toFixed(2)}px` : '';
+          paras.forEach(p => { p.style.wordSpacing = finalWsStr; });
+          snapCol1BulletBlock(bestCfg.bLines);
         }
 
         if (pBlock && img) {
@@ -8405,22 +8561,6 @@
               </div>
 
               <div>
-                <label class="text-slate-400 text-[10px] block mb-1 font-semibold">कैप्शन अलाइनमेंट:</label>
-                <div class="grid grid-cols-3 gap-0.5 bg-slate-900 p-0.5 rounded-lg border border-slate-700">
-                  <button type="button" onclick="updateModalSectionField('captionAlign', 'left', true)" class="py-0.5 rounded text-[10px] font-bold ${(sec.captionAlign || 'left') === 'left' ? 'bg-blue-600 text-white' : 'text-slate-400'}">Left</button>
-                  <button type="button" onclick="updateModalSectionField('captionAlign', 'center', true)" class="py-0.5 rounded text-[10px] font-bold ${sec.captionAlign === 'center' ? 'bg-blue-600 text-white' : 'text-slate-400'}">Center</button>
-                  <button type="button" onclick="updateModalSectionField('captionAlign', 'right', true)" class="py-0.5 rounded text-[10px] font-bold ${sec.captionAlign === 'right' ? 'bg-blue-600 text-white' : 'text-slate-400'}">Right</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- COLUMN 2 PHOTO (PHOTO FOR COL 2 TOP) -->
-          <div class="pt-3 border-t-2 border-indigo-500/40 bg-slate-950/70 p-3 rounded-xl border border-slate-800 space-y-3">
-            <div class="flex items-center justify-between pb-1.5 border-b border-slate-800">
-              <div class="flex items-center gap-1.5">
-                <span class="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
-                <span class="font-bold text-indigo-400 text-xs">📸 दूसरी फ़ोटो (कॉलम 2 टॉप)</span>
               </div>
               <div class="flex items-center gap-1.5">
                 <input type="file" id="modalImg2UploadInput" accept="image/*" onchange="handleModalImage2Upload(this)" class="hidden">
