@@ -67,11 +67,52 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    let parsedData = null;
+    let parsedData: any = null;
     try {
       parsedData = typeof rawData === 'string' ? JSON.parse(rawData) : rawData;
     } catch {
       parsedData = rawData;
+    }
+
+    // Strict owner isolation check:
+    // 1. If design is stamped with a different _ownerUserId, never return it to another user
+    if (parsedData && typeof parsedData === 'object' && parsedData._ownerUserId && String(parsedData._ownerUserId) !== String(userId)) {
+      return NextResponse.json(
+        { success: true, designData: null },
+        { headers: noCacheHeaders }
+      );
+    }
+
+    // 2. Auto-purge legacy leaked copy of usr-demo (Alam Porle) that was accidentally auto-saved
+    //    into another user's row before per-user localStorage isolation was deployed
+    if (String(userId) !== 'usr-demo' && parsedData && typeof parsedData === 'object') {
+      const stateObj = parsedData.stateData || parsedData;
+      const myHeader = String(stateObj?.paperMeta?.customHeaderImage || '');
+      if (myHeader.length > 100) {
+        try {
+          const [demoRows]: any = await pool.execute(
+            'SELECT design_data FROM user_designs WHERE user_id = ? LIMIT 1',
+            ['usr-demo']
+          );
+          if (demoRows && demoRows.length > 0) {
+            const demoParsed = typeof demoRows[0].design_data === 'string'
+              ? JSON.parse(demoRows[0].design_data)
+              : demoRows[0].design_data;
+            const demoState = demoParsed?.stateData || demoParsed;
+            const demoHeader = String(demoState?.paperMeta?.customHeaderImage || '');
+            if (demoHeader.length > 100 && demoHeader.slice(0, 300) === myHeader.slice(0, 300)) {
+              // Confirmed leaked copy of Alam Porle's design in another user's row -> purge it!
+              await pool.execute('DELETE FROM user_designs WHERE user_id = ?', [String(userId)]);
+              return NextResponse.json(
+                { success: true, designData: null, purgedLeakedCopy: true },
+                { headers: noCacheHeaders }
+              );
+            }
+          }
+        } catch {
+          // Ignore comparison error
+        }
+      }
     }
 
     return NextResponse.json(

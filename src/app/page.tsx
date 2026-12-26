@@ -203,7 +203,8 @@ function PressCraftStudioContent() {
           </div>
         )}
         <iframe
-          src="/index.html"
+          key={currentUser.id || currentUser.username || 'studio'}
+          src={`/index.html?uid=${encodeURIComponent(currentUser.id || currentUser.username || '')}`}
           style={{ width: '100vw', flex: 1, border: 'none', margin: 0, padding: 0, display: 'block' }}
           title="PressCraft Broadsheet Publishing Studio"
         />

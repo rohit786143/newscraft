@@ -54,6 +54,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Prevent cross-account overwrites: reject if payload belongs to a different user
+    if (parsedState._ownerUserId && String(parsedState._ownerUserId) !== String(userId)) {
+      return NextResponse.json(
+        { success: false, error: 'Cross-account design save rejected' },
+        { status: 403 }
+      );
+    }
+
+    // Stamp authoritative owner userId onto the saved design payload
+    parsedState._ownerUserId = String(userId);
+    designData = parsedState;
+
     // Unpack stateData wrapper if present
     const state = parsedState.stateData || parsedState;
 

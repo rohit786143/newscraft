@@ -3941,12 +3941,45 @@
     }
 
     function buildFreshUserStudioState(user) {
+      const uid = user ? String(user.id || user.username || '').trim() : '';
       const fresh = JSON.parse(JSON.stringify(defaultStudioState));
-      if (user && user.newspaperName) {
-        fresh.paperMeta.title = user.newspaperName;
-      }
+      fresh._ownerUserId = uid;
+      fresh.paperMeta.title = (user && user.newspaperName) ? user.newspaperName : 'दैनिक समाचार';
+      fresh.paperMeta.tagline = '';
+      fresh.paperMeta.website = '';
+      fresh.paperMeta.edition = 'दैनिक संस्करण';
       fresh.paperMeta.customHeaderImage = '';
       fresh.paperMeta.headerLogo = '';
+      fresh.paperMeta.customSubHeaderImage = '';
+      // Give every new user a clean blank starter canvas (not Alam Porle's stories)
+      fresh.pages = [
+        {
+          id: 'page-1',
+          name: 'मुख्य पृष्ठ (Front Page)',
+          mastheadType: 'full',
+          sections: [
+            {
+              id: 'sec-new-' + Date.now(),
+              colSpan: 12,
+              layout: 'text-only',
+              bodyCols: 2,
+              tag: 'मुख्य समाचार',
+              topLine: '',
+              title: 'यहाँ अपनी पहली खबर का शीर्षक लिखें',
+              subtitle: '',
+              content: 'इस बॉक्स पर क्लिक करके अपनी खबर लिखना शुरू करें या बाएँ साइडबार से नई खबरें और विज्ञापन जोड़ें।',
+              image: '',
+              caption: '',
+              fontSize: '26px',
+              bodySize: '11px',
+              titleFont: "'Rozha One', serif",
+              bodyFont: "'Martel', serif",
+              dropCap: false
+            }
+          ]
+        }
+      ];
+      fresh.activePageIndex = 0;
       return fresh;
     }
 
@@ -3965,6 +3998,7 @@
       if (autoSaveTimeout) clearTimeout(autoSaveTimeout);
       autoSaveTimeout = setTimeout(() => {
         try {
+          studioState._ownerUserId = activeUid;
           localStorage.setItem(storageKey, JSON.stringify(studioState));
           const badge = document.getElementById('autoSaveBadge');
           const txt = document.getElementById('autoSaveText');
@@ -8385,28 +8419,6 @@
                 </button>
                 ${sec.image2 ? `
                   <button type="button" onclick="removeModalImage2()" class="px-2 py-1 bg-red-950/80 hover:bg-red-800 text-red-300 hover:text-white rounded text-[10.5px] border border-red-800 transition cursor-pointer" title="फ़ोटो 2 हटाएं">
-                    ✕ हटाएं
-                  </button>
-                ` : ''}
-              </div>
-            </div>
-
-            <!-- Image 2 URL -->
-            <div>
-              <label class="text-slate-300 text-[10px] font-semibold block mb-1">फ़ोटो 2 वेब लिंक (Image 2 URL):</label>
-              <input type="text" value="${escapeHtmlForAttr(sec.image2 || '')}" oninput="updateModalSectionField('image2', this.value, true)" placeholder="https://..." class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono text-xs focus:border-indigo-500 outline-none">
-            </div>
-
-            <!-- Caption 2 -->
-            <div>
-              <label class="text-slate-300 text-[10px] font-semibold block mb-1">फ़ोटो 2 कैप्शन (Caption 2):</label>
-        </div>
-      `;
-    }
-
-    // 6. BULLETS TOOLBAR
-    function renderBulletsToolbarHTML(sec) {
-      const curBulletSize = parseFloat(sec.bulletSize || '11') || 11;
       const curBulletCol = sec.bulletCol || 'top';
 
       return `
@@ -10823,9 +10835,13 @@
       if (!userId) return false;
 
       try {
+        const rawPayload = designData || serializeEditorState();
+        if (rawPayload && typeof rawPayload === 'object') {
+          rawPayload._ownerUserId = userId;
+        }
         const payload = {
           userId: userId,
-          designData: designData || serializeEditorState()
+          designData: rawPayload
         };
 
         const res = await fetch('/api/design/save', {
@@ -10960,10 +10976,27 @@
           // 1. Prioritize loading this specific user's saved design from Hostinger MySQL
           const loadedCloud = await loadDesignFromCloud();
           if (!loadedCloud) {
-            // 2. If no cloud design exists yet for this user, load ONLY this user's own localStorage or start fresh
-            const loadedOwnLocal = loadSavedData(u.id || u.username);
+            // 2. If no cloud design exists yet for this user (or leaked copy was purged),
+            //    check ONLY this user's own owner-verified localStorage; otherwise start with a clean blank canvas
+            let loadedOwnLocal = false;
+            const ownKey = getUserStudioStorageKey(u.id || u.username);
+            try {
+              const rawLocal = ownKey ? localStorage.getItem(ownKey) : null;
+              if (rawLocal) {
+                const parsedLocal = JSON.parse(rawLocal);
+                if (parsedLocal && parsedLocal._ownerUserId === String(u.id || u.username)) {
+                  loadedOwnLocal = loadSavedData(u.id || u.username);
+                } else if (ownKey) {
+                  localStorage.removeItem(ownKey);
+                }
+              }
+            } catch (e) { }
+
             if (!loadedOwnLocal) {
               studioState = buildFreshUserStudioState(u);
+              if (ownKey) {
+                try { localStorage.setItem(ownKey, JSON.stringify(studioState)); } catch (e) { }
+              }
             }
             applyPageSizeStyles(studioState.paperMeta.pageSize || '11x17');
             updatePageSelectorsUI();
