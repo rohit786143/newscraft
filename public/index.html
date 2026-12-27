@@ -128,6 +128,23 @@
       margin-bottom: 0 !important;
     }
 
+    /* Tier-3 fallback: zero-height inline-block ::after forces Chrome to justify the last line of a fragmented multicol <p> */
+    .story-paragraph.story-cont-col.force-justify-after {
+      text-align: justify !important;
+      text-justify: inter-word !important;
+      text-align-last: justify !important;
+      margin-bottom: -1.38em !important;
+    }
+
+    .story-paragraph.story-cont-col.force-justify-after::after {
+      content: "";
+      display: inline-block;
+      width: 100%;
+      height: 0;
+      line-height: 0;
+      font-size: 0;
+    }
+
     /* Exact 100% edge-to-edge Flexbox last-line row right before a Col 2 / Col 3 anchor (immune to Chrome multicol text-align-last quirks) */
     .story-paragraph.cont-last-line-p {
       display: flex !important;
@@ -6190,7 +6207,14 @@
           if (fbAnchorIdx !== targetColIdx + 1 || fbBottom > beforeBottom + 6.5) {
             flexSpan.remove();
             textNode.nodeValue = savedNodeVal;
+            // Tier-3 fallback: force native browser justification on fragmented multicol <p> via zero-height ::after
+            p.classList.add('force-justify-after');
+            anchorEl.dataset.jstat = 'tier3-after';
+          } else {
+            anchorEl.dataset.jstat = 'tier2-inline';
           }
+        } else {
+          anchorEl.dataset.jstat = 'tier1-flex';
         }
       };
 
