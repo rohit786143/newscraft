@@ -8938,8 +8938,8 @@
     window._pendingColPhotoCaption = '';
 
     function selectColPhotoSlot(spanKey) {
-      const p = studioState.pages[studioState.activePageIndex];
-      const sec = p && p.sections ? p.sections.find(s => s.id === activeModalSectionId) : null;
+      const curPage = getCurrentPage();
+      const sec = curPage && curPage.sections ? curPage.sections.find(s => s.id === modalActiveSecId) : null;
       if (!sec) return;
       if (isColPhotoOptionLocked(sec, spanKey)) {
         showStudioToast('यह कॉलम पहले से फ़ोटो से भरा है — पहले पुरानी फ़ोटो हटाएँ।');
@@ -8956,8 +8956,8 @@
     async function handleColPhotoSlotUpload(input, spanKey) {
       const file = input && input.files && input.files[0];
       if (!file) return;
-      const p = studioState.pages[studioState.activePageIndex];
-      const sec = p && p.sections ? p.sections.find(s => s.id === activeModalSectionId) : null;
+      const curPage = getCurrentPage();
+      const sec = curPage && curPage.sections ? curPage.sections.find(s => s.id === modalActiveSecId) : null;
       if (!sec) return;
       if (isColPhotoOptionLocked(sec, spanKey)) {
         showStudioToast('यह कॉलम पहले से फ़ोटो से भरा है!');
@@ -9000,8 +9000,8 @@
     }
 
     function updateColPhotoItem(cpId, field, value, reRenderToolbar = false) {
-      const p = studioState.pages[studioState.activePageIndex];
-      const sec = p && p.sections ? p.sections.find(s => s.id === activeModalSectionId) : null;
+      const curPage = getCurrentPage();
+      const sec = curPage && curPage.sections ? curPage.sections.find(s => s.id === modalActiveSecId) : null;
       if (!sec || !Array.isArray(sec.colPhotos)) return;
       const item = sec.colPhotos.find(c => c && c.id === cpId);
       if (!item) return;
@@ -9020,8 +9020,8 @@
     }
 
     function removeColPhotoItem(cpId) {
-      const p = studioState.pages[studioState.activePageIndex];
-      const sec = p && p.sections ? p.sections.find(s => s.id === activeModalSectionId) : null;
+      const curPage = getCurrentPage();
+      const sec = curPage && curPage.sections ? curPage.sections.find(s => s.id === modalActiveSecId) : null;
       if (!sec || !Array.isArray(sec.colPhotos)) return;
       sec.colPhotos = sec.colPhotos.filter(c => c && c.id !== cpId);
       if (typeof broadsheetSpanCache !== 'undefined') broadsheetSpanCache.clear();
