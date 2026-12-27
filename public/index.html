@@ -4074,16 +4074,28 @@
 
       if (autoSaveTimeout) clearTimeout(autoSaveTimeout);
       autoSaveTimeout = setTimeout(() => {
-        try {
-          studioState._ownerUserId = activeUid;
-          localStorage.setItem(storageKey, JSON.stringify(studioState));
-          const badge = document.getElementById('autoSaveBadge');
-          const txt = document.getElementById('autoSaveText');
-          if (badge && txt) {
-            txt.innerText = 'Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        const doLocalSave = () => {
+          if (!window._localStorageQuotaExceeded) {
+            try {
+              studioState._ownerUserId = activeUid;
+              localStorage.setItem(storageKey, JSON.stringify(studioState));
+              const badge = document.getElementById('autoSaveBadge');
+              const txt = document.getElementById('autoSaveText');
+              if (badge && txt) {
+                txt.innerText = 'Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+              }
+            } catch (e) {
+              if (e && (e.name === 'QuotaExceededError' || e.code === 22)) {
+                window._localStorageQuotaExceeded = true;
+              }
+              console.warn('Auto-save skipped localStorage (using cloud sync):', e && e.name ? e.name : e);
+            }
           }
-        } catch (e) {
-          console.warn('Auto-save error:', e);
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(doLocalSave, { timeout: 1000 });
+        } else {
+          setTimeout(doLocalSave, 0);
         }
 
         // Cross-Device Hostinger MySQL Cloud Sync (Debounced 1.2s)
@@ -4093,7 +4105,7 @@
             saveDesignToCloud(studioState);
           }
         }, 1200);
-      }, 250);
+      }, 500);
     }
 
     function loadSavedData(explicitUid) {
@@ -6031,6 +6043,10 @@
     //  2) Every column ends on the exact same bottom baseline (<= 1.5px)
     //  3) Pre-anchor columns end on a TRUE FULL LINE-END (no half-empty bottom line or stretched gap)
     const broadsheetSplitCache = new Map();
+    const broadsheetSpanCache = new Map();
+    let _canvasBalanceRaf = null;
+    let _modalBalanceRaf = null;
+    let _fontsReadyBalanced = false;
     function balanceColTopSplitLayout(container, colCount, unscaledColW, gutter, lineHeight) {
       const mode = container.dataset.splitMode;
       const validModes = ['col2', 'col3', 'col4', 'col2-col3', 'col2-col4', 'col3-col4'];
@@ -6480,6 +6496,9 @@
         sec.bodyFont || '', sec.bodySize || '', sec.bodyAlign || '', sec.content || ''
       ].join('|');
 
+      // Instant no-op if this DOM container is already balanced for this exact key
+      if (container.dataset.splitBalancedKey === cacheKey) return true;
+
       // Fast path: re-apply a previously verified optimal split
       const cached = broadsheetSplitCache.get(cacheKey);
       if (cached) {
@@ -6488,6 +6507,7 @@
         const m = measure();
         if (m.valid && m.diff <= sameLineTol) {
           justifyContColLastLine(photo, preCount - 1);
+          container.dataset.splitBalancedKey = cacheKey;
           return true;
         }
       }
@@ -6571,6 +6591,7 @@
         justifyContColLastLine(photo, preCount - 1);
         broadsheetSplitCache.set(cacheKey, { s: overall.s, targetLines: overall.targetLines, wordSpacingPx: overall.wordSpacingPx || 0 });
         if (broadsheetSplitCache.size > 300) broadsheetSplitCache.delete(broadsheetSplitCache.keys().next().value);
+        container.dataset.splitBalancedKey = cacheKey;
       }
       return true;
     }
@@ -7092,6 +7113,7 @@
           return true;
         };
 
+        let bulletRawH = 0;
         if (bulletAnchor) {
           const box = bulletAnchor.querySelector('.col-bullets-block');
           if (box) {
@@ -7102,9 +7124,20 @@
           }
           bulletAnchor.style.marginBottom = '0px';
           const minH = bulletAnchor.offsetHeight || 0;
+          bulletRawH = Math.round(minH);
           bulletMinLines = Math.max(1, Math.ceil((minH + 4.5) / lineHeight - 0.02));
           snapSpanBulletBox(bulletMinLines);
         }
+
+        const unscaledGridW = grid.offsetWidth || gridR0.width;
+        const spanCacheKey = [
+          sec.id, grid.dataset.spanBullet || '', grid.dataset.totalCols || '', unscaledGridW.toFixed(1),
+          lineHeight.toFixed(2), bulletRawH, sec.layout || '', sec.image ? 1 : 0, sec.imageHeight || '',
+          sec.imgHeight || '', sec.caption || '', sec.bulletFont || '', sec.bulletSize || '',
+          sec.bodyFont || '', sec.bodySize || '', sec.bodyAlign || '', sec.location || '',
+          sec.dropCap === true ? 1 : 0, sec.content || ''
+        ].join('|');
+        if (grid.dataset.spanBalancedKey === spanCacheKey) return;
 
         // Measure every column's bottom across all zones relative to grid top
         const measureAllZones = () => {
@@ -7266,6 +7299,15 @@
             setZoneWords(1, words.slice(s), false, true, wsStr, false);
           };
 
+          const cached2 = broadsheetSpanCache.get(spanCacheKey);
+          if (cached2 && cached2.z === 2 && cached2.s >= 1 && cached2.s < N) {
+            snapSpanBulletBox(cached2.targetLines);
+            apply2(cached2.s, cached2.wsPx || 0, false);
+            justifyZoneLastLine(0);
+            grid.dataset.spanBalancedKey = spanCacheKey;
+            return;
+          }
+
           const search2 = (targetLines, wsPx) => {
             let lo = 1, hi = N - 1, s0 = Math.floor(N / 2);
             while (lo <= hi) {
@@ -7275,8 +7317,8 @@
               const g = avg(m.zoneBottoms[0]) - avg(m.zoneBottoms[1]);
               if (g <= 1.5) { s0 = mid; lo = mid + 1; } else { hi = mid - 1; }
             }
-            const winStart = Math.max(1, s0 - 14);
-            const winEnd = Math.min(N - 1, s0 + 14);
+            const winStart = Math.max(1, s0 - 8);
+            const winEnd = Math.min(N - 1, s0 + 8);
             let best = null;
             for (let s = winStart; s <= winEnd; s++) {
               apply2(s, wsPx, true);
@@ -7305,7 +7347,7 @@
           }
           if (!overall || !overall.valid || overall.diff > sameLineTol || !overall.isFull) {
             outer2:
-            for (const ws of [-0.4, 0.4, -0.8, 0.8, -1.2, 1.2]) {
+            for (const ws of [-0.5, 0.5, -1.0, 1.0]) {
               for (const off of [0, 1]) {
                 const tl = bulletMinLines + off;
                 snapSpanBulletBox(tl);
@@ -7319,6 +7361,9 @@
             snapSpanBulletBox(overall.targetLines);
             apply2(overall.s, overall.wsPx || 0, false);
             justifyZoneLastLine(0);
+            broadsheetSpanCache.set(spanCacheKey, { z: 2, s: overall.s, targetLines: overall.targetLines, wsPx: overall.wsPx || 0 });
+            if (broadsheetSpanCache.size > 300) broadsheetSpanCache.delete(broadsheetSpanCache.keys().next().value);
+            grid.dataset.spanBalancedKey = spanCacheKey;
           }
           return;
         }
@@ -7332,60 +7377,88 @@
             setZoneWords(2, words.slice(s2), false, true, wsStr, false);
           };
 
-          const solve3 = (targetLines, wsPx) => {
-            let s1 = Math.max(2, Math.floor(N * 0.25));
-            let s2 = Math.max(s1 + 2, Math.floor(N * 0.72));
-            for (let iter = 0; iter < 4; iter++) {
-              let lo2 = s1 + 1, hi2 = N - 1, b2 = s2;
-              while (lo2 <= hi2) {
-                const mid = (lo2 + hi2) >> 1;
-                apply3(s1, mid, wsPx, true);
-                const m = measureAllZones();
-                if (avg(m.zoneBottoms[1]) - avg(m.zoneBottoms[2]) <= 1.5) { b2 = mid; lo2 = mid + 1; } else { hi2 = mid - 1; }
-              }
-              s2 = Math.min(N - 1, Math.max(s1 + 1, b2));
+          const cached3 = broadsheetSpanCache.get(spanCacheKey);
+          if (cached3 && cached3.z === 3 && cached3.s1 >= 1 && cached3.s2 > cached3.s1 && cached3.s2 < N) {
+            snapSpanBulletBox(cached3.targetLines);
+            apply3(cached3.s1, cached3.s2, cached3.wsPx || 0, false);
+            justifyZoneLastLine(0);
+            justifyZoneLastLine(1);
+            grid.dataset.spanBalancedKey = spanCacheKey;
+            return;
+          }
 
-              let lo1 = 1, hi1 = s2 - 1, b1 = s1;
-              while (lo1 <= hi1) {
-                const mid = (lo1 + hi1) >> 1;
-                apply3(mid, s2, wsPx, true);
-                const m = measureAllZones();
-                const postAvg = (avg(m.zoneBottoms[1]) + avg(m.zoneBottoms[2])) / 2;
-                if (avg(m.zoneBottoms[0]) - postAvg <= 1.5) { b1 = mid; lo1 = mid + 1; } else { hi1 = mid - 1; }
-              }
-              s1 = Math.max(1, Math.min(s2 - 1, b1));
-            }
-            let best = null;
-            for (let d1 = -6; d1 <= 6; d1++) {
-              for (let d2 = -6; d2 <= 6; d2++) {
-                const c1 = s1 + d1, c2 = s2 + d2;
-                if (c1 < 1 || c2 <= c1 || c2 >= N) continue;
-                apply3(c1, c2, wsPx, true);
-                const m = measureAllZones();
-                const alignErr = m.diff <= sameLineTol ? 0 : m.diff;
-                const full0 = m.zoneLastWidths[0] >= 0.78 || words[c1 - 1].isParaEnd;
-                const full1 = m.zoneLastWidths[1] >= 0.78 || words[c2 - 1].isParaEnd;
-                const isFull = full0 && full1;
-                const pen0 = full0 ? 0 : (m.zoneLastWidths[0] < 0.55 ? 30000 : 3000);
-                const pen1 = full1 ? 0 : (m.zoneLastWidths[1] < 0.55 ? 30000 : 3000);
-                const score = m.allFilled
-                  ? (alignErr * 10000 + pen0 + pen1 + m.diff * 10 + Math.abs(targetLines - bulletMinLines) * 20 + Math.abs(wsPx) * 40)
-                  : (1e6 + m.diff);
-                if (!best || score < best.score - 0.1) {
-                  best = { s1: c1, s2: c2, targetLines, wsPx, diff: m.diff, valid: m.allFilled, isFull, score };
+          const eval3 = (c1, c2, targetLines, wsPx) => {
+            if (c1 < 1 || c2 <= c1 || c2 >= N) return null;
+            apply3(c1, c2, wsPx, true);
+            const m = measureAllZones();
+            const alignErr = m.diff <= sameLineTol ? 0 : m.diff;
+            const full0 = m.zoneLastWidths[0] >= 0.78 || words[c1 - 1].isParaEnd;
+            const full1 = m.zoneLastWidths[1] >= 0.78 || words[c2 - 1].isParaEnd;
+            const isFull = full0 && full1;
+            const pen0 = full0 ? 0 : (m.zoneLastWidths[0] < 0.55 ? 30000 : 3000);
+            const pen1 = full1 ? 0 : (m.zoneLastWidths[1] < 0.55 ? 30000 : 3000);
+            const score = m.allFilled
+              ? (alignErr * 10000 + pen0 + pen1 + m.diff * 10 + Math.abs(targetLines - bulletMinLines) * 20 + Math.abs(wsPx) * 40)
+              : (1e6 + m.diff);
+            return { s1: c1, s2: c2, targetLines, wsPx, diff: m.diff, valid: m.allFilled, isFull, score };
+          };
+
+          const solve3 = (targetLines, wsPx, seedS1 = null, seedS2 = null) => {
+            let s1 = seedS1 !== null ? seedS1 : Math.max(2, Math.floor(N * 0.25));
+            let s2 = seedS2 !== null ? seedS2 : Math.max(s1 + 2, Math.floor(N * 0.72));
+            if (seedS1 === null) {
+              for (let iter = 0; iter < 2; iter++) {
+                let lo2 = s1 + 1, hi2 = N - 1, b2 = s2;
+                while (lo2 <= hi2) {
+                  const mid = (lo2 + hi2) >> 1;
+                  apply3(s1, mid, wsPx, true);
+                  const m = measureAllZones();
+                  if (avg(m.zoneBottoms[1]) - avg(m.zoneBottoms[2]) <= 1.5) { b2 = mid; lo2 = mid + 1; } else { hi2 = mid - 1; }
                 }
+                s2 = Math.min(N - 1, Math.max(s1 + 1, b2));
+
+                let lo1 = 1, hi1 = s2 - 1, b1 = s1;
+                while (lo1 <= hi1) {
+                  const mid = (lo1 + hi1) >> 1;
+                  apply3(mid, s2, wsPx, true);
+                  const m = measureAllZones();
+                  const postAvg = (avg(m.zoneBottoms[1]) + avg(m.zoneBottoms[2])) / 2;
+                  if (avg(m.zoneBottoms[0]) - postAvg <= 1.5) { b1 = mid; lo1 = mid + 1; } else { hi1 = mid - 1; }
+                }
+                s1 = Math.max(1, Math.min(s2 - 1, b1));
+              }
+            }
+            const sweepR = seedS1 === null ? 5 : 3;
+            let best = eval3(s1, s2, targetLines, wsPx);
+            for (let d1 = -sweepR; d1 <= sweepR; d1++) {
+              const cand = eval3(s1 + d1, s2, targetLines, wsPx);
+              if (cand && (!best || cand.score < best.score - 0.1)) best = cand;
+            }
+            if (best) s1 = best.s1;
+            for (let d2 = -sweepR; d2 <= sweepR; d2++) {
+              const cand = eval3(s1, s2 + d2, targetLines, wsPx);
+              if (cand && (!best || cand.score < best.score - 0.1)) best = cand;
+            }
+            if (best) { s1 = best.s1; s2 = best.s2; }
+            for (let d1 = -1; d1 <= 1; d1++) {
+              for (let d2 = -1; d2 <= 1; d2++) {
+                if (d1 === 0 && d2 === 0) continue;
+                const cand = eval3(s1 + d1, s2 + d2, targetLines, wsPx);
+                if (cand && (!best || cand.score < best.score - 0.1)) best = cand;
               }
             }
             return best;
           };
 
           let overall = null;
+          let seed1 = null, seed2 = null;
           outer3:
-          for (const ws of [0, -0.4, 0.4, -0.8, 0.8]) {
+          for (const ws of [0, -0.5, 0.5]) {
             for (const off of [0, 1]) {
               const tl = bulletMinLines + off;
               snapSpanBulletBox(tl);
-              const cand = solve3(tl, ws);
+              const cand = solve3(tl, ws, seed1, seed2);
+              if (cand && seed1 === null) { seed1 = cand.s1; seed2 = cand.s2; }
               if (cand && (!overall || cand.score < overall.score)) overall = cand;
               if (cand && cand.valid && cand.diff <= sameLineTol && cand.isFull) break outer3;
             }
@@ -7395,6 +7468,9 @@
             apply3(overall.s1, overall.s2, overall.wsPx || 0, false);
             justifyZoneLastLine(0);
             justifyZoneLastLine(1);
+            broadsheetSpanCache.set(spanCacheKey, { z: 3, s1: overall.s1, s2: overall.s2, targetLines: overall.targetLines, wsPx: overall.wsPx || 0 });
+            if (broadsheetSpanCache.size > 300) broadsheetSpanCache.delete(broadsheetSpanCache.keys().next().value);
+            grid.dataset.spanBalancedKey = spanCacheKey;
           }
         }
       });
@@ -8063,28 +8139,40 @@
         }
       };
 
-      // Balance multi-column photos & run 2D Spatial Best-Fit Placement after DOM frame render
-      requestAnimationFrame(() => {
+      // Balance multi-column layouts & run 2D Spatial Best-Fit Placement in a single clean frame (no redundant triple-reflows)
+      if (_canvasBalanceRaf) cancelAnimationFrame(_canvasBalanceRaf);
+      _canvasBalanceRaf = requestAnimationFrame(() => {
+        _canvasBalanceRaf = null;
         balanceAllMultiColumnSections(canvas);
         runBroadsheetSpatial2DPacking();
         restoreScroll();
-        setTimeout(() => {
-          balanceAllMultiColumnSections(canvas);
-          runBroadsheetSpatial2DPacking();
-          restoreScroll();
-        }, 50);
-        setTimeout(() => {
-          balanceAllMultiColumnSections(canvas);
-          runBroadsheetSpatial2DPacking();
-          restoreScroll();
-        }, 200);
+        // Only re-balance if any image inside the canvas hasn't finished decoding yet
+        canvas.querySelectorAll('img').forEach(imgEl => {
+          if (!imgEl.complete && !imgEl.dataset.balLoadBound) {
+            imgEl.dataset.balLoadBound = '1';
+            imgEl.addEventListener('load', () => {
+              if (_canvasBalanceRaf) cancelAnimationFrame(_canvasBalanceRaf);
+              _canvasBalanceRaf = requestAnimationFrame(() => {
+                _canvasBalanceRaf = null;
+                balanceAllMultiColumnSections(canvas);
+                runBroadsheetSpatial2DPacking();
+                restoreScroll();
+              });
+            }, { once: true });
+          }
+        });
       });
-      if (document.fonts && document.fonts.ready) {
+      // Re-balance ONCE after initial webfont load (never clear cache on subsequent renders!)
+      if (!_fontsReadyBalanced && document.fonts && document.fonts.ready) {
+        _fontsReadyBalanced = true;
         document.fonts.ready.then(() => {
           broadsheetSplitCache.clear();
-          balanceAllMultiColumnSections(canvas);
-          runBroadsheetSpatial2DPacking();
-          restoreScroll();
+          broadsheetSpanCache.clear();
+          const c = document.getElementById('paperCanvas');
+          if (c) {
+            balanceAllMultiColumnSections(c);
+            runBroadsheetSpatial2DPacking();
+          }
         });
       }
     }
@@ -8766,10 +8854,10 @@
         </div>
       `;
 
-      requestAnimationFrame(() => {
+      if (_modalBalanceRaf) cancelAnimationFrame(_modalBalanceRaf);
+      _modalBalanceRaf = requestAnimationFrame(() => {
+        _modalBalanceRaf = null;
         balanceAllMultiColumnSections(container);
-        setTimeout(() => balanceAllMultiColumnSections(container), 50);
-        setTimeout(() => balanceAllMultiColumnSections(container), 200);
       });
     }
 
