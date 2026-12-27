@@ -5925,7 +5925,10 @@
         const isAtSliceEnd = (i === wordsSlice.length - 1);
         if (wordsSlice[i].isParaEnd || isAtSliceEnd) {
           const pText = curParaWords.join(' ');
-          const isContinuingMidPara = (!isLastCol && isAtSliceEnd && !wordsSlice[i].isParaEnd);
+          const lastWordText = wordsSlice[i].text || '';
+          const endsWithSentencePunct = /[।.!?।"”'\])]$/.test(lastWordText.trim());
+          // Even if copy-pasted text has a stray \n mid-sentence (like "...ढांचे और\nपर्यटन..."), treat it as continuing so Col 1/Col 2 last line ALWAYS justifies!
+          const isContinuingMidPara = (!isLastCol && isAtSliceEnd && (!wordsSlice[i].isParaEnd || !endsWithSentencePunct));
           const contClass = (isContinuingMidPara && align !== 'center' && align !== 'right') ? ' story-cont-col' : '';
           const pStyle = isContinuingMidPara ? contStyle : styleStr;
           if (html === '' && isFirstCol) {
@@ -6102,7 +6105,8 @@
       const justifyContColLastLine = (anchorEl, targetColIdx) => {
         if (!anchorEl) return;
         const p = anchorEl.previousElementSibling;
-        if (!p || !p.classList || !p.classList.contains('story-cont-col')) return;
+        if (!p || !p.classList || !p.classList.contains('story-paragraph')) return;
+        const isMarkedCont = p.classList.contains('story-cont-col');
         // Find the last non-empty text node inside p
         let textNode = null;
         for (let i = p.childNodes.length - 1; i >= 0; i--) {
@@ -6116,7 +6120,10 @@
 
         const beforeMeas = getColBottoms();
         const beforeBottom = beforeMeas.bottoms[targetColIdx] || 0;
+        const beforeLastW = beforeMeas.lastLineWidths[targetColIdx] || 0;
         if (beforeBottom <= 0 || unscaledColW <= 0) return;
+        // If not explicitly marked story-cont-col (e.g. real paragraph end with "।"), still justify if the line is >= 65% full so no awkward small right-edge gap remains
+        if (!isMarkedCont && beforeLastW < unscaledColW * 0.65) return;
 
         const text = textNode.nodeValue;
         const range = document.createRange();
