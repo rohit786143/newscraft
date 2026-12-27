@@ -8663,6 +8663,119 @@
           img.onload = () => {
             try {
               const origW = img.naturalWidth || 800;
+              const origH = img.naturalHeight || 600;
+              const scale = origW > maxWidth ? (maxWidth / origW) : 1;
+              const w = Math.max(1, Math.round(origW * scale));
+              const h = Math.max(1, Math.round(origH * scale));
+              const cvs = document.createElement('canvas');
+              cvs.width = w;
+              cvs.height = h;
+              const ctx = cvs.getContext('2d');
+              ctx.drawImage(img, 0, 0, w, h);
+              const isPng = file.type === 'image/png';
+              const out = isPng && file.size < 450 * 1024
+                ? cvs.toDataURL('image/png')
+                : cvs.toDataURL('image/jpeg', quality);
+              resolve(out);
+            } catch {
+              resolve(rawDataUrl);
+            }
+          };
+          img.onerror = () => resolve(rawDataUrl);
+          img.src = rawDataUrl;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleModalImageUpload(input) {
+      const file = input.files && input.files[0];
+      if (file) {
+        try {
+          const dataUrl = await readImageFileAsPersistentDataUrl(file);
+          updateModalSectionField('image', dataUrl, true);
+          showStudioToast('फ़ोटो स्थायी रूप से लोड व सेव हो गई!');
+        } catch {
+          showStudioToast('फ़ोटो लोड करने में त्रुटि हुई।');
+        }
+      }
+    }
+
+    function removeModalImage() {
+      updateModalSectionField('image', '', true);
+      updateModalSectionField('caption', '', true);
+      showStudioToast('फ़ोटो हटा दी गई');
+    }
+
+    async function handleModalImage2Upload(input) {
+      const file = input.files && input.files[0];
+      if (file) {
+        try {
+          const dataUrl = await readImageFileAsPersistentDataUrl(file);
+          updateModalSectionField('image2', dataUrl, true);
+          showStudioToast('फ़ोटो 2 स्थायी रूप से लोड व सेव हो गई (कॉलम 2 टॉप)!');
+        } catch {
+          showStudioToast('फ़ोटो 2 लोड करने में त्रुटि हुई।');
+        }
+      }
+    }
+
+    function removeModalImage2() {
+      updateModalSectionField('image2', '', true);
+      updateModalSectionField('caption2', '', true);
+      showStudioToast('फ़ोटो 2 हटा दी गई');
+    }
+
+    async function handleModalImage3Upload(input) {
+      const file = input.files && input.files[0];
+      if (file) {
+        try {
+          const dataUrl = await readImageFileAsPersistentDataUrl(file);
+          updateModalSectionField('image3', dataUrl, true);
+          showStudioToast('फ़ोटो 3 स्थायी रूप से लोड व सेव हो गई (कॉलम 3 टॉप)!');
+        } catch {
+          showStudioToast('फ़ोटो 3 लोड करने में त्रुटि हुई।');
+        }
+      }
+    }
+
+    function removeModalImage3() {
+      updateModalSectionField('image3', '', true);
+      updateModalSectionField('caption3', '', true);
+      showStudioToast('फ़ोटो 3 हटा दी गई');
+    }
+
+    // MAIN RENDERER FOR TWO-PANE MODAL CONTENT
+    function renderSectionModalContent() {
+      const container = document.getElementById('newsSectionModalInner');
+      if (!container) return;
+
+      const curPage = getCurrentPage();
+      if (!curPage || !curPage.sections) return;
+      const secIndex = curPage.sections.findIndex(s => s.id === modalActiveSecId);
+      if (secIndex === -1) {
+        closeSectionModalPopup();
+        return;
+      }
+      const sec = curPage.sections[secIndex];
+      const exactWidthPx = getExactSlotWidthPx(sec);
+      const dim = calculateSectionDimensions(sec);
+
+      container.innerHTML = `
+        <!-- ================= MODAL TOP HEADER ================= -->
+        <div class="px-4 sm:px-6 py-3 bg-slate-950 border-b border-slate-800 flex flex-wrap gap-2 justify-between items-center shrink-0 select-none">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600 to-red-600 flex items-center justify-center text-white text-sm shadow-md font-bold">
+              ${secIndex + 1}
+            </div>
+            <div>
+              <h2 class="font-bold text-sm text-white flex items-center gap-2">
+                <span>न्यूज़ सेक्शन एडिटर (Broadsheet Studio Editor)</span>
+                <span class="text-[10px] bg-slate-800 text-amber-300 font-mono px-2 py-0.5 rounded-full border border-slate-700">
+                  ${sec.colSpan || 6} Col • ${dim.widthCm} × ${dim.heightCm} cm
+                </span>
+              </h2>
+              <p class="text-[11px] text-slate-400">
                 ओरिजिनल न्यूज़ लेआउट (बाएं) में किसी भी हिस्से पर क्लिक करें — उसका समर्पित एडिटर (दाएं) खुल जाएगा।
               </p>
             </div>
