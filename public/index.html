@@ -132,13 +132,14 @@
     .story-paragraph.cont-last-line-p {
       display: flex !important;
       justify-content: space-between !important;
-      align-items: baseline !important;
+      align-items: center !important;
       width: 100% !important;
       text-indent: 0 !important;
       margin-top: 0 !important;
       margin-bottom: 0 !important;
       padding: 0 !important;
       white-space: nowrap !important;
+      overflow: visible !important;
       break-inside: avoid !important;
       -webkit-column-break-inside: avoid !important;
     }
@@ -6150,13 +6151,14 @@
         const savedNodeVal = textNode.nodeValue;
         textNode.nodeValue = prefixText;
 
+        const safeLineH = Math.max(10, lineHeight - 0.6).toFixed(2);
         const rowP = document.createElement('p');
         rowP.className = 'story-paragraph cont-last-line-p';
         rowP.style.cssText = p.style.cssText;
         rowP.style.wordSpacing = '';
-        rowP.style.height = `${lineHeight.toFixed(2)}px`;
-        rowP.style.lineHeight = `${lineHeight.toFixed(2)}px`;
-        rowP.style.overflow = 'visible';
+        rowP.style.setProperty('height', `${safeLineH}px`, 'important');
+        rowP.style.setProperty('line-height', `${safeLineH}px`, 'important');
+        rowP.style.setProperty('max-height', `${safeLineH}px`, 'important');
         lastLineWords.forEach(w => {
           const s = document.createElement('span');
           s.textContent = w;
@@ -6170,7 +6172,24 @@
         const afterBottom = afterMeas.bottoms[targetColIdx] || 0;
         if (afterAnchorIdx !== targetColIdx + 1 || afterBottom > beforeBottom + 6.5) {
           rowP.remove();
-          textNode.nodeValue = savedNodeVal;
+          // Fallback: keep inside p as an inline-flex 100% width span so it can never push anchorEl to next column
+          const flexSpan = document.createElement('span');
+          flexSpan.className = 'cont-last-line-inline';
+          flexSpan.style.cssText = `display: inline-flex; justify-content: space-between; align-items: baseline; width: 100%; height: ${safeLineH}px; line-height: ${safeLineH}px; white-space: nowrap;`;
+          lastLineWords.forEach(w => {
+            const s = document.createElement('span');
+            s.textContent = w;
+            flexSpan.appendChild(s);
+          });
+          textNode.nodeValue = prefixText + ' ';
+          p.insertBefore(flexSpan, textNode.nextSibling);
+          const fbMeas = getColBottoms();
+          const fbAnchorIdx = getAnchorColIdx(anchorEl, fbMeas.colR, fbMeas.scaleX);
+          const fbBottom = fbMeas.bottoms[targetColIdx] || 0;
+          if (fbAnchorIdx !== targetColIdx + 1 || fbBottom > beforeBottom + 6.5) {
+            flexSpan.remove();
+            textNode.nodeValue = savedNodeVal;
+          }
         }
       };
 
