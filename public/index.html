@@ -6097,6 +6097,7 @@
         if (!b.classList.contains('col-float-photo-block')) snapBlockToLines(b, 4);
       });
 
+      const colStride = unscaledColW + gutter;
       const getColBottoms = () => {
         const colR = container.getBoundingClientRect();
         const scaleX = (container.offsetWidth > 0 && colR.width > 0) ? (colR.width / container.offsetWidth) : 1;
@@ -6112,7 +6113,7 @@
             const x = (r.left - colR.left) / scaleX;
             const right = (r.right - colR.left) / scaleX;
             const b = (r.bottom - colR.top) / scaleY;
-            let idx = Math.floor((x + 2) / (unscaledColW + gutter * 0.5));
+            let idx = Math.floor((x + gutter * 0.5) / colStride);
             idx = Math.max(0, Math.min(colCount - 1, idx));
             if (b > bottoms[idx] + 4) {
               bottoms[idx] = b;
@@ -6132,7 +6133,7 @@
       const getAnchorColIdx = (el, colR, scaleX) => {
         const pr = el.getBoundingClientRect();
         const left = (pr.left - colR.left) / scaleX;
-        return Math.floor((left + 2) / (unscaledColW + gutter * 0.5));
+        return Math.floor((left + gutter * 0.5) / colStride);
       };
 
       // Exact 100% edge-to-edge Flexbox last-line justifier for the continuing paragraph right before a Col 2 / Col 3 anchor.
@@ -7006,15 +7007,16 @@
           const scaleX = (container.offsetWidth > 0 && curR.width > 0) ? (curR.width / container.offsetWidth) : 1;
           const scaleY = (container.offsetHeight > 0 && curR.height > 0) ? (curR.height / container.offsetHeight) : scaleX;
           const bottoms = new Array(colCount).fill(0);
+          const colStride = colW + gutter;
           paras.forEach(p => {
             const range = document.createRange();
             range.selectNodeContents(p);
             const rects = Array.from(range.getClientRects());
             rects.forEach(r => {
-              if (r.width <= 0 || r.height <= 0) return;
+              if (r.width <= 1 || r.height <= 3) return;
               const xOffset = (r.left - curR.left) / scaleX;
               const bottomY = (r.bottom - curR.top) / scaleY;
-              let colIdx = Math.floor((xOffset + 2) / (colW + gutter * 0.5));
+              let colIdx = Math.floor((xOffset + gutter * 0.5) / colStride);
               colIdx = Math.max(0, Math.min(colCount - 1, colIdx));
               if (bottomY > bottoms[colIdx]) {
                 bottoms[colIdx] = bottomY;
@@ -7024,7 +7026,7 @@
           return bottoms;
         }
 
-        // Balance Col 1 bullet block (without Col 2/3 split) across all columns using snapped box height + optical word-spacing
+        // Balance Col 1 bullet block (without Col 2/3/4 split) across all columns using snapped box height + optical word-spacing
         if (col1BulletBlock && !pBlock) {
           col1BulletBlock.style.paddingTop = '4px';
           col1BulletBlock.style.paddingBottom = '4px';
@@ -7051,6 +7053,27 @@
           const finalWsStr = Math.abs(bestCfg.ws) > 0.01 ? `${bestCfg.ws.toFixed(2)}px` : '';
           paras.forEach(p => { p.style.wordSpacing = finalWsStr; });
           snapCol1BulletBlock(bestCfg.bLines);
+        } else if (!splitBalanced && !pBlock && colCount >= 3) {
+          // For plain 3-col / 4-col text or float layouts without a split anchor, optically balance column bottoms if last column is >= 1 line short
+          const b0 = measureColBottoms();
+          const allFilled0 = b0.every(v => v > 0);
+          const diff0 = allFilled0 ? (Math.max(...b0) - Math.min(...b0)) : 999;
+          if (diff0 > lineHeight * 0.6) {
+            let bestWs = 0, bestDiff = diff0;
+            for (const ws of [-0.4, 0.4, -0.8, 0.8, -1.2, 1.2, -1.6, 1.6]) {
+              const wsStr = `${ws.toFixed(2)}px`;
+              paras.forEach(p => { p.style.wordSpacing = wsStr; });
+              const b = measureColBottoms();
+              const diff = b.every(v => v > 0) ? (Math.max(...b) - Math.min(...b)) : 999;
+              if (diff < bestDiff - 0.2) {
+                bestDiff = diff;
+                bestWs = ws;
+              }
+              if (bestDiff <= 5.5) break;
+            }
+            const finalWs = Math.abs(bestWs) > 0.01 ? `${bestWs.toFixed(2)}px` : '';
+            paras.forEach(p => { p.style.wordSpacing = finalWs; });
+          }
         }
 
         if (pBlock && img) {
