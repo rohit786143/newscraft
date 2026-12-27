@@ -6476,7 +6476,7 @@
       const cacheKey = [
         sec.id, mode, colCount, unscaledColW.toFixed(1), lineHeight.toFixed(2),
         baseH, photoOverhead, img ? 1 : 0, bulletRawH, sec.caption || '', sec.bulletCol || 'top',
-        sec.bulletSize || '', sec.location || '', sec.dropCap === true ? 1 : 0,
+        sec.bulletSize || '', sec.bulletFont || '', sec.location || '', sec.dropCap === true ? 1 : 0,
         sec.bodyFont || '', sec.bodySize || '', sec.bodyAlign || '', sec.content || ''
       ].join('|');
 
@@ -9519,6 +9519,14 @@
           </div>
 
           <div class="space-y-3 pt-2 border-t border-slate-800">
+            <!-- Bullet Font Family -->
+            <div>
+              <label class="text-slate-400 text-[10px] block mb-1 font-semibold">बुलेट फ़ॉन्ट (Bullet Font):</label>
+              <select onchange="updateModalSectionField('bulletFont', this.value, true)" class="w-full bg-slate-950 border border-slate-700 text-white text-xs rounded-lg px-2.5 py-1.5 outline-none focus:border-purple-500">
+                ${renderFontOptions(sec.bulletFont || "'Martel', serif")}
+              </select>
+            </div>
+
             <!-- Bullet Font Size (Decimal) -->
             <div>
               <div class="flex justify-between items-center mb-1">
