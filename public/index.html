@@ -7225,16 +7225,34 @@
         // Preserve any top/float photo blocks inside each zone
         const zoneKeepSets = flows.map(fl => new Set(Array.from(fl.querySelectorAll(':scope > .col-top-col1-block, :scope > .col-float-photo-block'))));
 
-        // Snap any Column Photo Slot anchors (.bs-span-photo-anchor) to an exact lineHeight multiple (tight 4.5-9.5px margin)
+        // Phase-lock every Column Photo Slot anchor (.bs-span-photo-anchor) to an EXACT integer multiple of lineHeight
+        // by micro-adjusting the <img> height (<= half a line) and keeping a tight ~6px marginBottom -> 0.0px phase error at ANY slider height!
         let photoAnchorsSig = '';
         grid.querySelectorAll('.bs-span-photo-anchor').forEach(pAnchor => {
           pAnchor.style.marginBottom = '0px';
+          const pImg = pAnchor.querySelector('img');
           const rawH = pAnchor.offsetHeight || 0;
           if (rawH > 0) {
-            const targetL = Math.max(1, Math.ceil((rawH + 4.5) / lineHeight - 0.02));
-            const exactMB = Math.max(4.5, Math.min(9.5, targetL * lineHeight - rawH));
-            pAnchor.style.marginBottom = `${exactMB.toFixed(2)}px`;
-            photoAnchorsSig += `${Math.round(rawH)},`;
+            if (pImg) {
+              const curImgH = parseFloat(pImg.getAttribute('data-orig-h')) || pImg.offsetHeight || parseFloat(pImg.style.height) || rawH;
+              if (!pImg.getAttribute('data-orig-h')) pImg.setAttribute('data-orig-h', String(curImgH));
+              const overhead = Math.max(0, rawH - (pImg.offsetHeight || curImgH));
+              const desiredTotal = curImgH + overhead + 6;
+              const targetL = Math.max(2, Math.round(desiredTotal / lineHeight));
+              const targetTotal = targetL * lineHeight;
+              const snappedImgH = Math.max(48, Math.round(targetTotal - overhead - 6));
+              pImg.style.height = `${snappedImgH}px`;
+              pImg.style.maxHeight = `${snappedImgH}px`;
+              const actualH = pAnchor.offsetHeight || (snappedImgH + overhead);
+              const exactMB = Math.max(4, Math.min(9.5, targetTotal - actualH));
+              pAnchor.style.marginBottom = `${exactMB.toFixed(2)}px`;
+              photoAnchorsSig += `${snappedImgH}:${targetL},`;
+            } else {
+              const targetL = Math.max(1, Math.ceil((rawH + 4.5) / lineHeight - 0.02));
+              const exactMB = Math.max(4.5, Math.min(9.5, targetL * lineHeight - rawH));
+              pAnchor.style.marginBottom = `${exactMB.toFixed(2)}px`;
+              photoAnchorsSig += `${Math.round(rawH)},`;
+            }
           }
         });
 
@@ -7567,10 +7585,11 @@
           };
 
           const solve3 = (targetLines, wsPx, seedS1 = null, seedS2 = null) => {
-            let s1 = seedS1 !== null ? seedS1 : Math.max(2, Math.floor(N * 0.25));
-            let s2 = seedS2 !== null ? seedS2 : Math.max(s1 + 2, Math.floor(N * 0.72));
+            const totC = zoneCols[0] + zoneCols[1] + zoneCols[2];
+            let s1 = seedS1 !== null ? seedS1 : Math.max(2, Math.floor((N * zoneCols[0]) / totC));
+            let s2 = seedS2 !== null ? seedS2 : Math.max(s1 + 2, Math.floor((N * (zoneCols[0] + zoneCols[1])) / totC));
             if (seedS1 === null) {
-              for (let iter = 0; iter < 2; iter++) {
+              for (let iter = 0; iter < 4; iter++) {
                 let lo2 = s1 + 1, hi2 = N - 1, b2 = s2;
                 while (lo2 <= hi2) {
                   const mid = (lo2 + hi2) >> 1;
@@ -7591,7 +7610,7 @@
                 s1 = Math.max(1, Math.min(s2 - 1, b1));
               }
             }
-            const sweepR = seedS1 === null ? 5 : 3;
+            const sweepR = seedS1 === null ? 6 : 4;
             let best = eval3(s1, s2, targetLines, wsPx);
             for (let d1 = -sweepR; d1 <= sweepR; d1++) {
               const cand = eval3(s1 + d1, s2, targetLines, wsPx);
@@ -7616,7 +7635,7 @@
           let overall = null;
           let seed1 = null, seed2 = null;
           outer3:
-          for (const ws of [0, -0.5, 0.5]) {
+          for (const ws of [0, -0.5, 0.5, -1.0, 1.0]) {
             for (const off of [0, 1]) {
               const tl = bulletMinLines + off;
               snapSpanBulletBox(tl);
