@@ -6115,14 +6115,15 @@
         }
         if (wordMatches.length < 2) return;
 
-        // Measure the ENTIRE last word to locate the last visual line's Y coordinate
+        // Measure the ENTIRE last word to locate the last visual line's vertical midpoint (immune to Devanagari upper/lower matra height differences like ौ, ी, ु)
         const lastWord = wordMatches[wordMatches.length - 1];
         range.setStart(textNode, lastWord.start);
         range.setEnd(textNode, lastWord.end);
         const endRects = range.getClientRects();
         if (!endRects.length) return;
         const lastWordRect = endRects[endRects.length - 1];
-        const lastLineTop = (lastWordRect.top - colR.top) / scaleY;
+        const lastLineMidY = ((lastWordRect.top + lastWordRect.bottom) * 0.5 - colR.top) / scaleY;
+        const sameLineYTol = Math.max(6.5, lineHeight * 0.55);
 
         // Walk backward across words to find the first word on this last visual line
         let firstWordIdxOnLastLine = wordMatches.length - 1;
@@ -6133,8 +6134,8 @@
           const rects = range.getClientRects();
           if (!rects.length) continue;
           const r = rects[rects.length - 1];
-          const rTop = (r.top - colR.top) / scaleY;
-          if (Math.abs(rTop - lastLineTop) <= 4.5) {
+          const rMidY = ((r.top + r.bottom) * 0.5 - colR.top) / scaleY;
+          if (Math.abs(rMidY - lastLineMidY) <= sameLineYTol) {
             firstWordIdxOnLastLine = wi;
           } else {
             break;
