@@ -217,6 +217,18 @@
       padding: 0 !important;
     }
 
+    .broadsheet-cols-4 {
+      column-count: 4 !important;
+      column-rule: 1px solid #d4cebe;
+      column-gap: 10px;
+      column-fill: balance !important;
+      -webkit-column-fill: balance !important;
+      display: block;
+      width: 100%;
+      margin: 0 !important;
+      padding: 0 !important;
+    }
+
     /* Embedded Media Containers & Photo Blocks inside Multi-Column Flow */
     .embedded-media-container,
     .col-top-photo-block,
@@ -224,12 +236,15 @@
     .col1-top-photo-block,
     .col2-top-photo-block,
     .col3-top-photo-block,
+    .col4-top-photo-block,
     .broadsheet-cols-1 img,
     .broadsheet-cols-2 img,
     .broadsheet-cols-3 img,
+    .broadsheet-cols-4 img,
     .broadsheet-cols-1 figure,
     .broadsheet-cols-2 figure,
-    .broadsheet-cols-3 figure {
+    .broadsheet-cols-3 figure,
+    .broadsheet-cols-4 figure {
       break-inside: avoid !important;
       -webkit-column-break-inside: avoid !important;
       page-break-inside: avoid !important;
@@ -238,10 +253,11 @@
       box-sizing: border-box;
     }
 
-    /* Column Break Rules for Column 2 & 3 Top Photos */
+    /* Column Break Rules for Column 2, 3 & 4 Top Photos */
     .col-inserted-photo,
     .col2-top-photo-block,
-    .col3-top-photo-block {
+    .col3-top-photo-block,
+    .col4-top-photo-block {
       break-before: column !important;
       -webkit-column-break-before: always !important;
       break-inside: avoid !important;
@@ -1732,6 +1748,7 @@
                     <option value="1">1 कॉलम</option>
                     <option value="2">2 कॉलम (मानक)</option>
                     <option value="3">3 कॉलम</option>
+                    <option value="4">4 कॉलम</option>
                   </select>
                 </div>
                 <div>
@@ -4709,6 +4726,9 @@
           } else if (val === 'col3-top') {
             sec.imageCol = 3;
             if (!sec.bodyCols || sec.bodyCols < 3) sec.bodyCols = 3;
+          } else if (val === 'col4-top') {
+            sec.imageCol = 4;
+            if (!sec.bodyCols || sec.bodyCols < 4) sec.bodyCols = 4;
           } else {
             sec.imageCol = null;
           }
@@ -4716,12 +4736,14 @@
           sec.layout = `col${val}-top`;
           if (val == 2 && (!sec.bodyCols || sec.bodyCols < 2)) sec.bodyCols = 2;
           if (val == 3 && (!sec.bodyCols || sec.bodyCols < 3)) sec.bodyCols = 3;
+          if (val == 4 && (!sec.bodyCols || sec.bodyCols < 4)) sec.bodyCols = 4;
         } else if (field === 'bodyCols') {
-          const newCols = Math.max(1, parseInt(val, 10) || 1);
+          const newCols = Math.max(1, Math.min(4, parseInt(val, 10) || 1));
           sec.bodyCols = newCols;
           if (typeof sec.bulletCol === 'number' && sec.bulletCol > newCols) sec.bulletCol = newCols;
           else if (sec.bulletCol && sec.bulletCol !== 'top' && Number(sec.bulletCol) > newCols) sec.bulletCol = newCols;
           if (sec.imageCol && Number(sec.imageCol) > newCols) sec.imageCol = newCols;
+          if (sec.layout === 'col4-top' && newCols < 4) sec.layout = `col${newCols}-top`;
           if (sec.layout === 'col3-top' && newCols < 3) sec.layout = newCols === 2 ? 'col2-top' : 'col1-top';
           if (sec.layout === 'col2-top' && newCols < 2) sec.layout = 'col1-top';
           if (typeof broadsheetSplitCache !== 'undefined') broadsheetSplitCache.clear();
@@ -5530,15 +5552,18 @@
                 <!-- Vertical Column Split Selector -->
                 <div>
                   <span class="text-slate-400 block mb-0.5 text-[10px]">वर्टिकल कॉलम विभाजन (Vertical Columns)</span>
-                  <div class="grid grid-cols-3 gap-1 bg-slate-950 p-1 rounded border border-slate-800">
+                  <div class="grid grid-cols-4 gap-1 bg-slate-950 p-1 rounded border border-slate-800">
                     <button type="button" onclick="updateSectionField('${sec.id}', 'bodyCols', 1)" class="py-1 px-1 rounded text-[10px] font-semibold flex items-center justify-center gap-1 ${sec.bodyCols == 1 || !sec.bodyCols ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
-                      <i class="fa-solid fa-bars"></i> 1 Col
+                      1 Col
                     </button>
                     <button type="button" onclick="updateSectionField('${sec.id}', 'bodyCols', 2)" class="py-1 px-1 rounded text-[10px] font-semibold flex items-center justify-center gap-1 ${sec.bodyCols == 2 ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
-                      <i class="fa-solid fa-table-columns"></i> 2 Col
+                      2 Col
                     </button>
                     <button type="button" onclick="updateSectionField('${sec.id}', 'bodyCols', 3)" class="py-1 px-1 rounded text-[10px] font-semibold flex items-center justify-center gap-1 ${sec.bodyCols == 3 ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
-                      <i class="fa-solid fa-table-cells"></i> 3 Col
+                      3 Col
+                    </button>
+                    <button type="button" onclick="updateSectionField('${sec.id}', 'bodyCols', 4)" class="py-1 px-1 rounded text-[10px] font-semibold flex items-center justify-center gap-1 ${sec.bodyCols == 4 ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
+                      4 Col
                     </button>
                   </div>
                 </div>
@@ -5979,7 +6004,8 @@
     const broadsheetSplitCache = new Map();
     function balanceColTopSplitLayout(container, colCount, unscaledColW, gutter, lineHeight) {
       const mode = container.dataset.splitMode;
-      if (mode !== 'col2' && mode !== 'col3' && mode !== 'col2-col3') return false;
+      const validModes = ['col2', 'col3', 'col4', 'col2-col3', 'col2-col4', 'col3-col4'];
+      if (!validModes.includes(mode)) return false;
       const sec = findSectionByIdAnyPage(container.dataset.secId);
       if (!sec) return false;
       const flow = container.querySelector('.bs-flow');
@@ -6238,61 +6264,68 @@
       // Same-line tolerance: Devanagari <strong> / float-right adds ~2-5px to Col 1's bounding box even when all columns have the EXACT same line count
       const sameLineTol = 5.5;
 
-      // ---- DUAL ANCHOR MODE: Col 2 anchor AND Col 3 anchor simultaneously (e.g. Photo in Col 2 + Bullets in Col 3) ----
-      if (mode === 'col2-col3' && colCount >= 3) {
-        const anchor2 = flow.querySelector(':scope > .col-top-anchor[data-anchor-col="2"]');
-        const anchor3 = flow.querySelector(':scope > .col-top-anchor[data-anchor-col="3"]');
-        if (!anchor2 || !anchor3) return false;
+      // ---- DUAL ANCHOR MODE: Any two column anchors simultaneously (e.g. col2-col3, col2-col4, col3-col4) ----
+      if ((mode === 'col2-col3' || mode === 'col2-col4' || mode === 'col3-col4') && colCount >= 3) {
+        const colA = mode === 'col3-col4' ? 3 : 2;
+        const colB = mode === 'col2-col3' ? 3 : 4;
+        if (colB > colCount) return false;
+        const anchorA = flow.querySelector(`:scope > .col-top-anchor[data-anchor-col="${colA}"]`);
+        const anchorB = flow.querySelector(`:scope > .col-top-anchor[data-anchor-col="${colB}"]`);
+        if (!anchorA || !anchorB) return false;
 
-        snapBlockToLines(anchor2, 4);
-        snapBlockToLines(anchor3, 4);
+        snapBlockToLines(anchorA, 4);
+        snapBlockToLines(anchorB, 4);
 
-        const keepSet = new Set([...col1Blocks, anchor2, anchor3]);
+        const keepSet = new Set([...col1Blocks, anchorA, anchorB]);
         const applyDualSplit = (s1, s2) => {
           Array.from(flow.children).forEach(ch => { if (!keepSet.has(ch)) ch.remove(); });
-          anchor2.insertAdjacentHTML('beforebegin', formatBroadsheetColWordsHTML(sec, words.slice(0, s1), true, false));
-          anchor2.insertAdjacentHTML('afterend', formatBroadsheetColWordsHTML(sec, words.slice(s1, s2), false, false));
-          anchor3.insertAdjacentHTML('afterend', formatBroadsheetColWordsHTML(sec, words.slice(s2), false, true));
+          anchorA.insertAdjacentHTML('beforebegin', formatBroadsheetColWordsHTML(sec, words.slice(0, s1), true, false));
+          anchorA.insertAdjacentHTML('afterend', formatBroadsheetColWordsHTML(sec, words.slice(s1, s2), false, false));
+          anchorB.insertAdjacentHTML('afterend', formatBroadsheetColWordsHTML(sec, words.slice(s2), false, true));
         };
 
+        const preA = colA - 1;
+        const preB = colB - 1;
         const measureDual = () => {
           const { colR, scaleX, bottoms } = getColBottoms();
-          const idx2 = getAnchorColIdx(anchor2, colR, scaleX);
-          const idx3 = getAnchorColIdx(anchor3, colR, scaleX);
-          const valid = idx2 === 1 && idx3 === 2 && bottoms[0] > 0 && bottoms[1] > 0 && bottoms[2] > 0;
+          const idxA = getAnchorColIdx(anchorA, colR, scaleX);
+          const idxB = getAnchorColIdx(anchorB, colR, scaleX);
+          const valid = idxA === preA && idxB === preB && bottoms.every(b => b > 0);
           const diff = valid ? (Math.max(...bottoms) - Math.min(...bottoms)) : 999;
-          return { bottoms, idx2, idx3, valid, diff };
+          return { bottoms, idxA, idxB, valid, diff };
         };
 
-        // Start from balanced estimates and refine s1 (Col 1 vs Col 2/3) & s2 (Col 2 vs Col 3)
-        let s1 = Math.max(2, Math.floor(N / 3));
-        let s2 = Math.max(s1 + 2, Math.floor((2 * N) / 3));
+        const avgRange = (arr, start, end) => {
+          let sum = 0, cnt = 0;
+          for (let i = start; i < end; i++) { sum += arr[i]; cnt++; }
+          return cnt > 0 ? sum / cnt : 0;
+        };
+
+        let s1 = Math.max(2, Math.floor((N * preA) / colCount));
+        let s2 = Math.max(s1 + 2, Math.floor((N * preB) / colCount));
 
         for (let iter = 0; iter < 3; iter++) {
-          // Binary search s2 for given s1 so bottoms[1] == bottoms[2]
           let lo2 = s1 + 1, hi2 = N - 1, best2 = s2;
           while (lo2 <= hi2) {
             const mid = (lo2 + hi2) >> 1;
             applyDualSplit(s1, mid);
             const m = measureDual();
-            const g2 = m.idx3 < 2 ? -99999 : (m.idx3 > 2 ? 99999 : (m.bottoms[1] - m.bottoms[2]));
+            const g2 = m.idxB < preB ? -99999 : (m.idxB > preB ? 99999 : (avgRange(m.bottoms, preA, preB) - avgRange(m.bottoms, preB, colCount)));
             if (g2 <= tol) { best2 = mid; lo2 = mid + 1; } else { hi2 = mid - 1; }
           }
           s2 = Math.min(N - 1, Math.max(s1 + 1, best2));
 
-          // Binary search s1 for given s2 so bottoms[0] == avg(bottoms[1], bottoms[2])
           let lo1 = 1, hi1 = s2 - 1, best1 = s1;
           while (lo1 <= hi1) {
             const mid = (lo1 + hi1) >> 1;
             applyDualSplit(mid, s2);
             const m = measureDual();
-            const g1 = m.idx2 < 1 ? -99999 : (m.idx2 > 1 ? 99999 : (m.bottoms[0] - (m.bottoms[1] + m.bottoms[2]) / 2));
+            const g1 = m.idxA < preA ? -99999 : (m.idxA > preA ? 99999 : (avgRange(m.bottoms, 0, preA) - avgRange(m.bottoms, preA, colCount)));
             if (g1 <= tol) { best1 = mid; lo1 = mid + 1; } else { hi1 = mid - 1; }
           }
           s1 = Math.max(1, Math.min(s2 - 1, best1));
         }
 
-        // Local fine-tune around (s1, s2) to minimize diff
         let bestPair = { s1, s2, diff: 9999 };
         for (let d1 = -4; d1 <= 4; d1++) {
           for (let d2 = -4; d2 <= 4; d2++) {
@@ -6306,16 +6339,16 @@
           }
         }
         applyDualSplit(bestPair.s1, bestPair.s2);
-        justifyContColLastLine(anchor2, 0);
-        justifyContColLastLine(anchor3, 1);
+        justifyContColLastLine(anchorA, preA - 1);
+        justifyContColLastLine(anchorB, preB - 1);
         return true;
       }
 
-      // ---- SINGLE ANCHOR MODE: Col 2 Top OR Col 3 Top (Photo, Bullets, or Photo+Bullets stack) ----
+      // ---- SINGLE ANCHOR MODE: Col 2 Top, Col 3 Top, OR Col 4 Top (Photo, Bullets, or Photo+Bullets stack) ----
       const photo = flow.querySelector(':scope > .col-top-anchor, :scope > .col-top-photo-block');
       if (!photo) return false;
 
-      const preCount = mode === 'col2' ? 1 : 2;
+      const preCount = mode === 'col2' ? 1 : (mode === 'col3' ? 2 : 3);
       if (preCount >= colCount) return false;
       const preCols = [];
       for (let c = 0; c < preCount; c++) preCols.push(c);
@@ -6648,31 +6681,34 @@
       };
     }
 
-    // NATIVE BROADSHEET MULTI-COLUMN, PHOTO & PER-COLUMN BULLET RENDERER
+    // NATIVE BROADSHEET MULTI-COLUMN, PHOTO & PER-COLUMN BULLET RENDERER (1 to 4 Columns)
     function renderSectionStoryAndPhotosHTML(sec, isModal = false) {
       const hasBullets = Boolean(sec && sec.bullets && sec.bullets.trim());
       const bulletCol = sec.bulletCol || 'top';
-      const isColTopLayout = sec.layout === 'col1-top' || sec.layout === 'col2-top' || sec.layout === 'col3-top';
+      const isColTopLayout = sec.layout === 'col1-top' || sec.layout === 'col2-top' || sec.layout === 'col3-top' || sec.layout === 'col4-top';
 
-      let effectiveCols = Math.max(1, (sec.bodyCols || ((sec.colSpan || 6) >= 7 ? 3 : ((sec.colSpan || 6) >= 4 ? 2 : 1))));
-      if (sec.image3 || sec.layout === 'col3-top' || (isColTopLayout && sec.imageCol == 3) || (hasBullets && bulletCol == 3)) {
+      let effectiveCols = Math.max(1, Math.min(4, (sec.bodyCols || ((sec.colSpan || 6) >= 7 ? 3 : ((sec.colSpan || 6) >= 4 ? 2 : 1)))));
+      if (sec.layout === 'col4-top' || (isColTopLayout && sec.imageCol == 4) || (hasBullets && bulletCol == 4)) {
+        effectiveCols = Math.max(effectiveCols, 4);
+      } else if (sec.image3 || sec.layout === 'col3-top' || (isColTopLayout && sec.imageCol == 3) || (hasBullets && bulletCol == 3)) {
         effectiveCols = Math.max(effectiveCols, 3);
       } else if (sec.image2 || sec.layout === 'col2-top' || (isColTopLayout && sec.imageCol == 2) || (hasBullets && bulletCol == 2)) {
         effectiveCols = Math.max(effectiveCols, 2);
       }
-      const colsClass = effectiveCols == 2 ? 'broadsheet-cols-2' : (effectiveCols >= 3 ? 'broadsheet-cols-3' : 'broadsheet-cols-1');
+      const colsClass = effectiveCols >= 4 ? 'broadsheet-cols-4' : (effectiveCols == 3 ? 'broadsheet-cols-3' : (effectiveCols == 2 ? 'broadsheet-cols-2' : 'broadsheet-cols-1'));
       const topFullBulletsHTML = (hasBullets && bulletCol === 'top') ? renderBulletsHTML(sec, false, false, isModal) : '';
       const col1BulletsHTML = (hasBullets && (bulletCol == 1 || (effectiveCols === 1 && bulletCol !== 'top'))) ? renderBulletsHTML(sec, true, false, isModal) : '';
       const col2BulletsHTML = (hasBullets && bulletCol == 2 && effectiveCols >= 2) ? renderBulletsHTML(sec, true, false, isModal) : '';
       const col3BulletsHTML = (hasBullets && bulletCol == 3 && effectiveCols >= 3) ? renderBulletsHTML(sec, true, false, isModal) : '';
+      const col4BulletsHTML = (hasBullets && bulletCol == 4 && effectiveCols >= 4) ? renderBulletsHTML(sec, true, false, isModal) : '';
 
       const slotW = getExactSlotWidthPx(sec);
-      const gutter = 14;
-      const colW = Math.max(120, Math.floor((slotW - (effectiveCols - 1) * gutter) / effectiveCols));
+      const gutter = effectiveCols >= 4 ? 10 : 12;
+      const colW = Math.max(100, Math.floor((slotW - (effectiveCols - 1) * gutter) / effectiveCols));
 
-      // Unified multi-column story builder: places optional Col 1 / Col 2 / Col 3 top blocks (photos and/or bullets)
+      // Unified multi-column story builder: places optional Col 1 / Col 2 / Col 3 / Col 4 top blocks (photos and/or bullets)
       // and wires data-split-mode so balanceColTopSplitLayout keeps ALL column bottoms 100% aligned!
-      const renderColumnsFlowHTML = (col1ExtraHTML = '', col2ExtraHTML = '', col3ExtraHTML = '', extraContainerClass = '', col1FloatHTML = '') => {
+      const renderColumnsFlowHTML = (col1ExtraHTML = '', col2ExtraHTML = '', col3ExtraHTML = '', extraContainerClass = '', col1FloatHTML = '', col4ExtraHTML = '') => {
         const c1Block = (col1ExtraHTML || col1BulletsHTML)
           ? `<div class="col-top-col1-block" style="break-inside: avoid !important; -webkit-column-break-inside: avoid !important; display: block; width: 100%; box-sizing: border-box;">${col1ExtraHTML}${col1BulletsHTML}</div>`
           : '';
@@ -6690,6 +6726,7 @@
         };
         const hasC2 = Boolean((col2ExtraHTML || col2BulletsHTML) && effectiveCols >= 2);
         const hasC3 = Boolean((col3ExtraHTML || col3BulletsHTML) && effectiveCols >= 3);
+        const hasC4 = Boolean((col4ExtraHTML || col4BulletsHTML) && effectiveCols >= 4);
 
         const c2Anchor = hasC2
           ? `<div class="col-top-anchor" data-anchor-col="2" style="break-inside: avoid !important; -webkit-column-break-inside: avoid !important; break-before: column !important; -webkit-column-break-before: always !important; display: block; width: 100%; box-sizing: border-box; margin-bottom: 5px;">${col2ExtraHTML}${col2BulletsHTML}</div>`
@@ -6697,11 +6734,22 @@
         const c3Anchor = hasC3
           ? `<div class="col-top-anchor" data-anchor-col="3" style="break-inside: avoid !important; -webkit-column-break-inside: avoid !important; break-before: column !important; -webkit-column-break-before: always !important; display: block; width: 100%; box-sizing: border-box; margin-bottom: 5px;">${col3ExtraHTML}${col3BulletsHTML}</div>`
           : '';
+        const c4Anchor = hasC4
+          ? `<div class="col-top-anchor" data-anchor-col="4" style="break-inside: avoid !important; -webkit-column-break-inside: avoid !important; break-before: column !important; -webkit-column-break-before: always !important; display: block; width: 100%; box-sizing: border-box; margin-bottom: 5px;">${col4ExtraHTML}${col4BulletsHTML}</div>`
+          : '';
 
         let splitMode = '';
         let innerFlowHTML = '';
 
-        if (hasC2 && hasC3) {
+        if (hasC2 && hasC4) {
+          splitMode = 'col2-col4';
+          const colContent = splitBroadsheetContentForColumns(sec, effectiveCols, 0, 90, 90, colW, isModal);
+          innerFlowHTML = `${c1Block}${injectFloatIntoFirstPara(colContent.col1)}${c2Anchor}${colContent.col2}${c4Anchor}${colContent.col3}`;
+        } else if (hasC3 && hasC4) {
+          splitMode = 'col3-col4';
+          const colContent = splitBroadsheetContentForColumns(sec, effectiveCols, 0, 90, 90, colW, isModal);
+          innerFlowHTML = `${c1Block}${injectFloatIntoFirstPara(colContent.col1)}${c3Anchor}${colContent.col2}${c4Anchor}${colContent.col3}`;
+        } else if (hasC2 && hasC3) {
           splitMode = 'col2-col3';
           const colContent = splitBroadsheetContentForColumns(sec, effectiveCols, 0, 90, 90, colW, isModal);
           innerFlowHTML = `${c1Block}${injectFloatIntoFirstPara(colContent.col1)}${c2Anchor}${colContent.col2}${c3Anchor}${colContent.col3}`;
@@ -6713,6 +6761,10 @@
           splitMode = 'col3';
           const colContent = splitBroadsheetContentForColumns(sec, effectiveCols, 0, 0, 90, colW, isModal);
           innerFlowHTML = `${c1Block}${injectFloatIntoFirstPara(colContent.col12 || (colContent.col1 + colContent.col2))}${c3Anchor}${colContent.col3}`;
+        } else if (hasC4) {
+          splitMode = 'col4';
+          const colContent = splitBroadsheetContentForColumns(sec, effectiveCols, 0, 0, 90, colW, isModal);
+          innerFlowHTML = `${c1Block}${injectFloatIntoFirstPara(colContent.col12 || (colContent.col1 + colContent.col2))}${c4Anchor}${colContent.col3}`;
         } else {
           innerFlowHTML = `${c1Block}${injectFloatIntoFirstPara(renderParagraphsHTML(sec, sec.dropCap !== false) || '<p class="text-slate-400 italic text-xs">[मुख्य समाचार का टेक्स्ट यहाँ दिखेगा...]</p>')}`;
         }
@@ -6828,14 +6880,16 @@
         `;
       }
 
-      // 8. COLUMN TOP PHOTO FLOW (Col 1, Col 2, Col 3 Top Photos + Optional Per-Column Bullets)
+      // 8. COLUMN TOP PHOTO FLOW (Col 1, Col 2, Col 3, Col 4 Top Photos + Optional Per-Column Bullets)
       let targetCol1 = 1;
       if (sec.layout === 'col2-top' || sec.imageCol == 2) targetCol1 = 2;
       else if (sec.layout === 'col3-top' || sec.imageCol == 3) targetCol1 = 3;
+      else if (sec.layout === 'col4-top' || sec.imageCol == 4) targetCol1 = 4;
 
       let col1Photo = null;
       let col2Photo = null;
       let col3Photo = null;
+      let col4Photo = null;
 
       if (sec.image && sec.image2) {
         col1Photo = { src: sec.image, caption: sec.caption, h: sec.imageHeight, fit: sec.imageFit, target: 'image', captionFont: sec.captionFont, captionSize: sec.captionSize, captionColor: sec.captionColor, captionAlign: sec.captionAlign };
@@ -6849,6 +6903,8 @@
           col2Photo = singlePhoto;
         } else if (targetCol1 === 3 && effectiveCols >= 3) {
           col3Photo = singlePhoto;
+        } else if (targetCol1 === 4 && effectiveCols >= 4) {
+          col4Photo = singlePhoto;
         } else {
           col1Photo = singlePhoto;
         }
@@ -6859,10 +6915,11 @@
       const col1PhotoHTML = (targetCol1 === 1) ? (col1Photo ? renderBroadsheetColumnPhotoBlock(col1Photo, isModal, modalActiveTarget, colW, false) : (isModal ? renderBroadsheetColumnPhotoPlaceholder(1, isModal, modalActiveTarget, false) : '')) : '';
       const col2PhotoHTML = (targetCol1 === 2 && effectiveCols >= 2) ? (col2Photo ? renderBroadsheetColumnPhotoBlock(col2Photo, isModal, modalActiveTarget, colW, false) : (isModal ? renderBroadsheetColumnPhotoPlaceholder(2, isModal, modalActiveTarget, false) : '')) : '';
       const col3PhotoHTML = (targetCol1 === 3 && effectiveCols >= 3) ? (col3Photo ? renderBroadsheetColumnPhotoBlock(col3Photo, isModal, modalActiveTarget, colW, false) : (isModal ? renderBroadsheetColumnPhotoPlaceholder(3, isModal, modalActiveTarget, false) : '')) : '';
+      const col4PhotoHTML = (targetCol1 === 4 && effectiveCols >= 4) ? (col4Photo ? renderBroadsheetColumnPhotoBlock(col4Photo, isModal, modalActiveTarget, colW, false) : (isModal ? renderBroadsheetColumnPhotoPlaceholder(4, isModal, modalActiveTarget, false) : '')) : '';
 
       return `
         ${topFullBulletsHTML}
-        ${renderColumnsFlowHTML(col1PhotoHTML, col2PhotoHTML, col3PhotoHTML)}
+        ${renderColumnsFlowHTML(col1PhotoHTML, col2PhotoHTML, col3PhotoHTML, '', '', col4PhotoHTML)}
       `;
     }
 
@@ -6870,16 +6927,17 @@
     function balanceAllMultiColumnSections(rootEl = document) {
       if (!rootEl) return;
 
-      // 1. CSS Multi-column layouts (.broadsheet-cols-2, .broadsheet-cols-3, [class*="columns-"], #modal-preview-columns-container)
+      // 1. CSS Multi-column layouts (.broadsheet-cols-2, .broadsheet-cols-3, .broadsheet-cols-4, [class*="columns-"], #modal-preview-columns-container)
       const multiColContainers = rootEl.querySelectorAll(
-        '.broadsheet-cols-2, .broadsheet-cols-3, [class*="columns-"], [id^="news-columns-"], #modal-preview-columns-container'
+        '.broadsheet-cols-2, .broadsheet-cols-3, .broadsheet-cols-4, [class*="columns-"], [id^="news-columns-"], #modal-preview-columns-container'
       );
 
       multiColContainers.forEach(container => {
         const compStyle = window.getComputedStyle(container);
         let colCount = parseInt(compStyle.columnCount) || 0;
         if (!colCount) {
-          if (container.classList.contains('broadsheet-cols-3') || (container.className && container.className.includes('columns-3'))) colCount = 3;
+          if (container.classList.contains('broadsheet-cols-4') || (container.className && container.className.includes('columns-4'))) colCount = 4;
+          else if (container.classList.contains('broadsheet-cols-3') || (container.className && container.className.includes('columns-3'))) colCount = 3;
           else if (container.classList.contains('broadsheet-cols-2') || (container.className && container.className.includes('columns-2'))) colCount = 2;
           else colCount = 1;
         }
@@ -7867,6 +7925,9 @@
         } else if (val === 'col3-top') {
           sec.imageCol = 3;
           if (!sec.bodyCols || sec.bodyCols < 3) sec.bodyCols = 3;
+        } else if (val === 'col4-top') {
+          sec.imageCol = 4;
+          if (!sec.bodyCols || sec.bodyCols < 4) sec.bodyCols = 4;
         } else {
           // Non-column layouts (top-img, left-img, right-img, hero-split, bottom-img, text-only)
           sec.imageCol = null;
@@ -7875,14 +7936,17 @@
         sec.layout = `col${val}-top`;
         if (val == 2 && (!sec.bodyCols || sec.bodyCols < 2)) sec.bodyCols = 2;
         if (val == 3 && (!sec.bodyCols || sec.bodyCols < 3)) sec.bodyCols = 3;
+        if (val == 4 && (!sec.bodyCols || sec.bodyCols < 4)) sec.bodyCols = 4;
       } else if (field === 'bulletCol') {
         if (val == 2 && (!sec.bodyCols || sec.bodyCols < 2)) sec.bodyCols = 2;
         if (val == 3 && (!sec.bodyCols || sec.bodyCols < 3)) sec.bodyCols = 3;
+        if (val == 4 && (!sec.bodyCols || sec.bodyCols < 4)) sec.bodyCols = 4;
       } else if (field === 'bodyCols') {
-        const newCols = Math.max(1, parseInt(val, 10) || 1);
+        const newCols = Math.max(1, Math.min(4, parseInt(val, 10) || 1));
         sec.bodyCols = newCols;
         if (sec.bulletCol && sec.bulletCol !== 'top' && Number(sec.bulletCol) > newCols) sec.bulletCol = newCols;
         if (sec.imageCol && Number(sec.imageCol) > newCols) sec.imageCol = newCols;
+        if (sec.layout === 'col4-top' && newCols < 4) sec.layout = `col${newCols}-top`;
         if (sec.layout === 'col3-top' && newCols < 3) sec.layout = newCols === 2 ? 'col2-top' : 'col1-top';
         if (sec.layout === 'col2-top' && newCols < 2) sec.layout = 'col1-top';
         if (typeof broadsheetSplitCache !== 'undefined') broadsheetSplitCache.clear();
@@ -8692,10 +8756,10 @@
             <!-- Multi-Columns Selector -->
             <div>
               <label class="text-slate-400 text-[10px] block mb-1 font-semibold">कॉलम विभाजन (Newspaper Columns):</label>
-              <div class="grid grid-cols-3 gap-1.5">
-                ${[1, 2, 3].map(c => `
-                  <button type="button" onclick="updateModalSectionField('bodyCols', ${c}, true)" class="py-1.5 rounded text-[11px] font-bold transition flex items-center justify-center gap-1.5 ${(sec.bodyCols || 1) === c ? 'bg-emerald-600 text-white shadow-sm ring-1 ring-emerald-400' : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'}">
-                    <i class="fa-solid fa-columns"></i> ${c} Col
+              <div class="grid grid-cols-4 gap-1.5">
+                ${[1, 2, 3, 4].map(c => `
+                  <button type="button" onclick="updateModalSectionField('bodyCols', ${c}, true)" class="py-1.5 rounded text-[11px] font-bold transition flex items-center justify-center gap-1 ${(sec.bodyCols || 1) === c ? 'bg-emerald-600 text-white shadow-sm ring-1 ring-emerald-400' : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'}">
+                    <i class="fa-solid fa-columns text-[10px]"></i> ${c} Col
                   </button>
                 `).join('')}
               </div>
@@ -8723,8 +8787,8 @@
     // 5. PHOTO & CAPTION TOOLBAR (PER-COLUMN TOP PHOTO CONTROLS)
     function renderImageToolbarHTML(sec) {
       const activePlacement = sec.layout || 'top-img';
-      const isColTopMode = activePlacement === 'col1-top' || activePlacement === 'col2-top' || activePlacement === 'col3-top';
-      const curCol1 = isColTopMode ? (sec.imageCol || (activePlacement === 'col2-top' ? 2 : (activePlacement === 'col3-top' ? 3 : 1))) : 0;
+      const isColTopMode = activePlacement === 'col1-top' || activePlacement === 'col2-top' || activePlacement === 'col3-top' || activePlacement === 'col4-top';
+      const curCol1 = isColTopMode ? (sec.imageCol || (activePlacement === 'col4-top' ? 4 : (activePlacement === 'col3-top' ? 3 : (activePlacement === 'col2-top' ? 2 : 1)))) : 0;
 
       return `
         <div class="space-y-4 text-slate-100 text-xs select-none">
@@ -8754,6 +8818,7 @@
           { id: 'col1-top', label: 'Col 1 Top', icon: 'fa-table-columns' },
           { id: 'col2-top', label: 'Col 2 Top', icon: 'fa-table-columns' },
           { id: 'col3-top', label: 'Col 3 Top', icon: 'fa-table-columns' },
+          { id: 'col4-top', label: 'Col 4 Top', icon: 'fa-table-columns' },
           { id: 'left-img', label: 'Left Float', icon: 'fa-table-columns' },
           { id: 'right-img', label: 'Right Float', icon: 'fa-table-columns fa-flip-horizontal' },
           { id: 'hero-split', label: 'Hero Feature', icon: 'fa-newspaper' },
@@ -8774,7 +8839,7 @@
                 <i class="fa-solid fa-camera text-blue-400"></i> फ़ोटो 1 (कॉलम पोजीशन):
               </span>
               <div class="flex items-center gap-1 bg-slate-900 p-0.5 rounded-lg border border-slate-700">
-                ${[1, 2, 3].map(cNum => `
+                ${[1, 2, 3, 4].map(cNum => `
                   <button type="button" onclick="updateModalSectionField('imageCol', ${cNum}, true); updateModalSectionField('layout', 'col${cNum}-top', true);" class="px-2 py-0.5 rounded text-[10px] font-semibold transition ${curCol1 === cNum ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
                     Col ${cNum}
                   </button>
@@ -8904,17 +8969,18 @@
             </span>
           </div>
 
-          <!-- Bullet Placement / Column Selector (Top Full, Col 1, Col 2, Col 3) -->
+          <!-- Bullet Placement / Column Selector (Top Full, Col 1, Col 2, Col 3, Col 4) -->
           <div>
             <label class="text-slate-400 text-[10px] block mb-1 font-semibold">बुलेट पोजीशन (कॉलम / पैरा चुनें):</label>
-            <div class="grid grid-cols-4 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+            <div class="grid grid-cols-5 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
               ${[
           { id: 'top', label: 'Top Full' },
           { id: 1, label: 'Col 1' },
           { id: 2, label: 'Col 2' },
-          { id: 3, label: 'Col 3' }
+          { id: 3, label: 'Col 3' },
+          { id: 4, label: 'Col 4' }
         ].map(opt => `
-                <button type="button" onclick="updateModalSectionField('bulletCol', ${typeof opt.id === 'string' ? `'${opt.id}'` : opt.id}, true)" class="py-1 rounded text-[10.5px] font-bold transition ${curBulletCol == opt.id ? 'bg-purple-600 text-white shadow ring-1 ring-purple-400' : 'text-slate-400 hover:text-white hover:bg-slate-900'}">
+                <button type="button" onclick="updateModalSectionField('bulletCol', ${typeof opt.id === 'string' ? `'${opt.id}'` : opt.id}, true)" class="py-1 rounded text-[10px] font-bold transition ${curBulletCol == opt.id ? 'bg-purple-600 text-white shadow ring-1 ring-purple-400' : 'text-slate-400 hover:text-white hover:bg-slate-900'}">
                   ${opt.label}
                 </button>
               `).join('')}
