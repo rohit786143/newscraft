@@ -7406,7 +7406,7 @@
           const zc = zoneCols[zi];
           const beforeB = mBefore.zoneBottoms[zi][zc - 1] || 0;
           if (beforeB <= 0) return;
-          if (!p.classList.contains('story-cont-col') && mBefore.zoneLastWidths[zi] < 0.65) return;
+          if (!p.classList.contains('story-cont-col') && mBefore.zoneLastWidths[zi] < 0.48) return;
 
           const text = textNode.nodeValue;
           const wordMatches = [];
@@ -7442,14 +7442,20 @@
           const prefixText = text.slice(0, lineStart).trimEnd();
           const lastLineWords = text.slice(lineStart).trim().split(/\s+/).filter(Boolean);
           if (lastLineWords.length < 2 || !prefixText) return;
+          if (!p.classList.contains('story-cont-col') && lastLineWords.length < 3) return;
 
           const savedVal = textNode.nodeValue;
+          const savedMB = p.style.getPropertyValue('margin-bottom');
+          const savedMBPrio = p.style.getPropertyPriority('margin-bottom');
           textNode.nodeValue = prefixText;
+          p.style.setProperty('margin-bottom', '0px', 'important');
           const safeLineH = Math.max(10, lineHeight - 0.6).toFixed(2);
           const rowP = document.createElement('p');
           rowP.className = 'story-paragraph cont-last-line-p';
           rowP.style.cssText = p.style.cssText;
           rowP.style.wordSpacing = '';
+          rowP.style.setProperty('margin-top', '0px', 'important');
+          rowP.style.setProperty('margin-bottom', '0px', 'important');
           rowP.style.setProperty('height', `${safeLineH}px`, 'important');
           rowP.style.setProperty('line-height', `${safeLineH}px`, 'important');
           rowP.style.setProperty('max-height', `${safeLineH}px`, 'important');
@@ -7462,10 +7468,13 @@
 
           const mAfter = measureAllZones();
           const afterB = mAfter.zoneBottoms[zi][zc - 1] || 0;
-          if (afterB > beforeB + 6.5) {
+          if (afterB > beforeB + 7.5) {
             rowP.remove();
             textNode.nodeValue = savedVal;
+            if (savedMB) p.style.setProperty('margin-bottom', savedMB, savedMBPrio);
+            else p.style.removeProperty('margin-bottom');
             p.classList.add('force-justify-after');
+            p.style.setProperty('text-align-last', 'justify', 'important');
           }
         };
 
@@ -7622,6 +7631,25 @@
               if (cand && (!best || cand.score < best.score - 0.1)) best = cand;
             }
             if (best) { s1 = best.s1; s2 = best.s2; }
+            if (best && best.diff > sameLineTol) {
+              // Diagonal rebalance when Zone 2 is 1-2 lines taller/shorter than Zones 0+1 together
+              for (let k = -10; k <= 10; k += 2) {
+                if (k === 0) continue;
+                const cand = eval3(s1 + k, s2 + k * 2, targetLines, wsPx);
+                if (cand && cand.score < best.score - 0.1) best = cand;
+              }
+              if (best) { s1 = best.s1; s2 = best.s2; }
+              for (let d1 = -4; d1 <= 4; d1++) {
+                const cand = eval3(s1 + d1, s2, targetLines, wsPx);
+                if (cand && cand.score < best.score - 0.1) best = cand;
+              }
+              if (best) s1 = best.s1;
+              for (let d2 = -4; d2 <= 4; d2++) {
+                const cand = eval3(s1, s2 + d2, targetLines, wsPx);
+                if (cand && cand.score < best.score - 0.1) best = cand;
+              }
+              if (best) { s1 = best.s1; s2 = best.s2; }
+            }
             for (let d1 = -1; d1 <= 1; d1++) {
               for (let d2 = -1; d2 <= 1; d2++) {
                 if (d1 === 0 && d2 === 0) continue;
