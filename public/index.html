@@ -229,6 +229,31 @@
       padding: 0 !important;
     }
 
+    /* Multi-Column Spanning Bullet Grid (1-2, 2-3, 3-4, 1-2-3, 2-3-4) */
+    .bs-span-grid {
+      display: grid !important;
+      align-items: start !important;
+      width: 100% !important;
+      box-sizing: border-box !important;
+    }
+
+    .bs-span-zone {
+      min-width: 0;
+      box-sizing: border-box;
+      position: relative;
+    }
+
+    .bs-span-zone.has-left-rule::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: var(--span-rule-left, -6px);
+      width: 1px;
+      background-color: #d4cebe;
+      pointer-events: none;
+    }
+
     /* Embedded Media Containers & Photo Blocks inside Multi-Column Flow */
     .embedded-media-container,
     .col-top-photo-block,
@@ -4741,7 +4766,11 @@
           const newCols = Math.max(1, Math.min(4, parseInt(val, 10) || 1));
           sec.bodyCols = newCols;
           if (typeof sec.bulletCol === 'number' && sec.bulletCol > newCols) sec.bulletCol = newCols;
-          else if (sec.bulletCol && sec.bulletCol !== 'top' && Number(sec.bulletCol) > newCols) sec.bulletCol = newCols;
+          else if (sec.bulletCol && sec.bulletCol !== 'top') {
+            const sp = typeof parseBulletSpanRange === 'function' ? parseBulletSpanRange(sec.bulletCol) : null;
+            if (sp && sp.end > newCols) sec.bulletCol = 'top';
+            else if (!sp && Number(sec.bulletCol) > newCols) sec.bulletCol = newCols;
+          }
           if (sec.imageCol && Number(sec.imageCol) > newCols) sec.imageCol = newCols;
           if (sec.layout === 'col4-top' && newCols < 4) sec.layout = `col${newCols}-top`;
           if (sec.layout === 'col3-top' && newCols < 3) sec.layout = newCols === 2 ? 'col2-top' : 'col1-top';
@@ -6682,14 +6711,29 @@
       };
     }
 
-    // NATIVE BROADSHEET MULTI-COLUMN, PHOTO & PER-COLUMN BULLET RENDERER (1 to 4 Columns)
+    function parseBulletSpanRange(val) {
+      if (!val || typeof val !== 'string') return null;
+      const map = {
+        '1-2': { start: 1, end: 2, spanCols: 2 },
+        '2-3': { start: 2, end: 3, spanCols: 2 },
+        '3-4': { start: 3, end: 4, spanCols: 2 },
+        '1-2-3': { start: 1, end: 3, spanCols: 3 },
+        '2-3-4': { start: 2, end: 4, spanCols: 3 }
+      };
+      return map[val] || null;
+    }
+
+    // NATIVE BROADSHEET MULTI-COLUMN, PHOTO & PER-COLUMN BULLET RENDERER (1 to 4 Columns + Multi-Column Bullet Spans)
     function renderSectionStoryAndPhotosHTML(sec, isModal = false) {
       const hasBullets = Boolean(sec && sec.bullets && sec.bullets.trim());
       const bulletCol = sec.bulletCol || 'top';
+      const bulletSpan = hasBullets ? parseBulletSpanRange(String(bulletCol)) : null;
       const isColTopLayout = sec.layout === 'col1-top' || sec.layout === 'col2-top' || sec.layout === 'col3-top' || sec.layout === 'col4-top';
 
       let effectiveCols = Math.max(1, Math.min(4, (sec.bodyCols || ((sec.colSpan || 6) >= 7 ? 3 : ((sec.colSpan || 6) >= 4 ? 2 : 1)))));
-      if (sec.layout === 'col4-top' || (isColTopLayout && sec.imageCol == 4) || (hasBullets && bulletCol == 4)) {
+      if (bulletSpan) {
+        effectiveCols = Math.max(effectiveCols, bulletSpan.end);
+      } else if (sec.layout === 'col4-top' || (isColTopLayout && sec.imageCol == 4) || (hasBullets && bulletCol == 4)) {
         effectiveCols = Math.max(effectiveCols, 4);
       } else if (sec.image3 || sec.layout === 'col3-top' || (isColTopLayout && sec.imageCol == 3) || (hasBullets && bulletCol == 3)) {
         effectiveCols = Math.max(effectiveCols, 3);
@@ -6697,19 +6741,77 @@
         effectiveCols = Math.max(effectiveCols, 2);
       }
       const colsClass = effectiveCols >= 4 ? 'broadsheet-cols-4' : (effectiveCols == 3 ? 'broadsheet-cols-3' : (effectiveCols == 2 ? 'broadsheet-cols-2' : 'broadsheet-cols-1'));
-      const topFullBulletsHTML = (hasBullets && bulletCol === 'top') ? renderBulletsHTML(sec, false, false, isModal) : '';
-      const col1BulletsHTML = (hasBullets && (bulletCol == 1 || (effectiveCols === 1 && bulletCol !== 'top'))) ? renderBulletsHTML(sec, true, false, isModal) : '';
-      const col2BulletsHTML = (hasBullets && bulletCol == 2 && effectiveCols >= 2) ? renderBulletsHTML(sec, true, false, isModal) : '';
-      const col3BulletsHTML = (hasBullets && bulletCol == 3 && effectiveCols >= 3) ? renderBulletsHTML(sec, true, false, isModal) : '';
-      const col4BulletsHTML = (hasBullets && bulletCol == 4 && effectiveCols >= 4) ? renderBulletsHTML(sec, true, false, isModal) : '';
+      const spanCoversAll = Boolean(bulletSpan && bulletSpan.start === 1 && bulletSpan.end >= effectiveCols);
+      const activeSpan = (bulletSpan && !spanCoversAll) ? bulletSpan : null;
+
+      const topFullBulletsHTML = (hasBullets && (bulletCol === 'top' || spanCoversAll)) ? renderBulletsHTML(sec, false, false, isModal) : '';
+      const col1BulletsHTML = (!activeSpan && hasBullets && (bulletCol == 1 || (effectiveCols === 1 && bulletCol !== 'top'))) ? renderBulletsHTML(sec, true, false, isModal) : '';
+      const col2BulletsHTML = (!activeSpan && hasBullets && bulletCol == 2 && effectiveCols >= 2) ? renderBulletsHTML(sec, true, false, isModal) : '';
+      const col3BulletsHTML = (!activeSpan && hasBullets && bulletCol == 3 && effectiveCols >= 3) ? renderBulletsHTML(sec, true, false, isModal) : '';
+      const col4BulletsHTML = (!activeSpan && hasBullets && bulletCol == 4 && effectiveCols >= 4) ? renderBulletsHTML(sec, true, false, isModal) : '';
 
       const slotW = getExactSlotWidthPx(sec);
       const gutter = effectiveCols >= 4 ? 10 : 12;
       const colW = Math.max(100, Math.floor((slotW - (effectiveCols - 1) * gutter) / effectiveCols));
 
       // Unified multi-column story builder: places optional Col 1 / Col 2 / Col 3 / Col 4 top blocks (photos and/or bullets)
-      // and wires data-split-mode so balanceColTopSplitLayout keeps ALL column bottoms 100% aligned!
+      // OR a multi-column spanning bullet grid (1-2, 2-3, 3-4, 1-2-3, 2-3-4) balanced live by balanceSpanBulletGrids!
       const renderColumnsFlowHTML = (col1ExtraHTML = '', col2ExtraHTML = '', col3ExtraHTML = '', extraContainerClass = '', col1FloatHTML = '', col4ExtraHTML = '') => {
+        if (activeSpan) {
+          const preCols = activeSpan.start - 1;
+          const spanCols = activeSpan.spanCols;
+          const postCols = effectiveCols - activeSpan.end;
+          const allWords = getBroadsheetAllWords(sec);
+          const N = allWords.length;
+          const fontStyle = `font-family: ${sec.bodyFont || "'Martel', serif"}; font-size: ${sec.bodySize || '11px'}; color: ${sec.bodyColor || '#111'}; text-align: ${sec.bodyAlign || 'justify'}; text-justify: inter-word; line-height: 1.38;`;
+
+          const zones = [];
+          if (preCols > 0) zones.push({ role: 'pre', cols: preCols });
+          zones.push({ role: 'span', cols: spanCols });
+          if (postCols > 0) zones.push({ role: 'post', cols: postCols });
+
+          const tracks = zones.map(z => `${(z.cols * colW + (z.cols - 1) * gutter).toFixed(2)}fr`).join(' ');
+          const ruleLeft = `-${(gutter / 2).toFixed(1)}px`;
+          const spanBulletsBoxHTML = `<div class="bs-span-bullet-anchor" style="display: block; width: 100%; box-sizing: border-box; margin-bottom: 5px;">${renderBulletsHTML(sec, true, false, isModal)}</div>`;
+          const photoInFirstZone = `${col1ExtraHTML ? `<div class="col-top-col1-block" style="break-inside: avoid !important; display: block; width: 100%;">${col1ExtraHTML}</div>` : ''}${col1FloatHTML || ''}`;
+
+          // Initial proportional word slice (live DOM balancer balanceSpanBulletGrids refines to exact bottom alignment)
+          const zoneSlices = [];
+          let cursor = 0;
+          zones.forEach((z, zi) => {
+            const end = zi === zones.length - 1 ? N : Math.max(cursor + 1, Math.min(N - 1, Math.round((cursor + (N * z.cols) / effectiveCols))));
+            zoneSlices.push(allWords.slice(cursor, end));
+            cursor = end;
+          });
+
+          const zonesHTML = zones.map((z, zi) => {
+            const zColsClass = z.cols >= 4 ? 'broadsheet-cols-4' : (z.cols == 3 ? 'broadsheet-cols-3' : (z.cols == 2 ? 'broadsheet-cols-2' : 'broadsheet-cols-1'));
+            const isFirstZone = zi === 0;
+            const isLastZone = zi === zones.length - 1;
+            const wordsHtml = N > 0
+              ? formatBroadsheetColWordsHTML(sec, zoneSlices[zi], isFirstZone, isLastZone)
+              : (isFirstZone ? '<p class="text-slate-400 italic text-xs">[मुख्य समाचार का टेक्स्ट यहाँ दिखेगा...]</p>' : '');
+            const prefixMedia = isFirstZone ? photoInFirstZone : '';
+            return `
+              <div class="bs-span-zone ${zi > 0 ? 'has-left-rule' : ''}" data-zone-role="${z.role}" data-zone-cols="${z.cols}" style="--span-rule-left: ${ruleLeft};">
+                ${z.role === 'span' ? spanBulletsBoxHTML : ''}
+                <div class="bs-span-zone-flow ${zColsClass} ${isFirstZone && col1FloatHTML ? 'clearfix' : ''}" data-zone-cols="${z.cols}" style="${fontStyle} column-gap: ${gutter}px;">
+                  ${prefixMedia}${wordsHtml}
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          return `
+            <div id="${isModal ? 'modal-preview-columns-container' : `news-columns-${sec.id}`}"
+                 data-span-bullet="${bulletCol}" data-total-cols="${effectiveCols}" data-sec-id="${sec.id}"
+                 class="bs-span-grid font-martel leading-relaxed my-1 ${extraContainerClass} ${isModal && modalActiveTarget === 'body' ? 'outline outline-2 outline-emerald-500 bg-emerald-500/10 rounded' : ''}"
+                 style="${fontStyle} grid-template-columns: ${tracks}; column-gap: ${gutter}px;"
+                 ${isModal ? `onclick="setModalActiveTarget('body', event)" title="क्लिक करके मुख्य समाचार टेक्स्ट एडिट करें"` : ''}>
+              ${zonesHTML}
+            </div>
+          `;
+        }
         const c1Block = (col1ExtraHTML || col1BulletsHTML)
           ? `<div class="col-top-col1-block" style="break-inside: avoid !important; -webkit-column-break-inside: avoid !important; display: block; width: 100%; box-sizing: border-box;">${col1ExtraHTML}${col1BulletsHTML}</div>`
           : '';
@@ -6924,6 +7026,380 @@
       `;
     }
 
+    // LIVE DOM BALANCER FOR MULTI-COLUMN SPANNING BULLET GRIDS (1-2, 2-3, 3-4, 1-2-3, 2-3-4)
+    // Balances 2-zone or 3-zone broadsheet grids so EVERY column ends on the exact same bottom baseline
+    // and every pre-break zone's last line is 100% edge-to-edge justified!
+    function balanceSpanBulletGrids(rootEl = document) {
+      if (!rootEl) return;
+      const spanGrids = rootEl.querySelectorAll('.bs-span-grid');
+      spanGrids.forEach(grid => {
+        const sec = findSectionByIdAnyPage(grid.dataset.secId);
+        if (!sec) return;
+        const words = getBroadsheetAllWords(sec);
+        const N = words.length;
+        if (N < 8) return;
+
+        const zones = Array.from(grid.querySelectorAll(':scope > .bs-span-zone'));
+        if (zones.length < 2) return;
+        const flows = zones.map(z => z.querySelector(':scope > .bs-span-zone-flow'));
+        if (flows.some(f => !f)) return;
+        const zoneCols = zones.map(z => Math.max(1, parseInt(z.dataset.zoneCols, 10) || 1));
+
+        const compStyle = window.getComputedStyle(grid);
+        const fontSize = parseFloat(compStyle.fontSize) || 11;
+        const lineHeight = parseFloat(compStyle.lineHeight) || (fontSize * 1.38);
+        const gutter = parseFloat(compStyle.columnGap) || 10;
+        const gridR0 = grid.getBoundingClientRect();
+        if (gridR0.width <= 0) return;
+
+        // Preserve any Col-1 photo/float in zone 0
+        const z0Preserved = Array.from(flows[0].querySelectorAll(':scope > .col-top-col1-block, :scope > .col-float-photo-block'));
+        const z0KeepSet = new Set(z0Preserved);
+
+        // Snap the spanning bullet anchor cleanly to an exact multiple of lineHeight (tight 4.5-8.5px margin)
+        const bulletAnchor = grid.querySelector('.bs-span-bullet-anchor');
+        let bulletMinLines = 1;
+        const snapSpanBulletBox = (targetLines) => {
+          if (!bulletAnchor) return false;
+          const box = bulletAnchor.querySelector('.col-bullets-block');
+          if (!box) return false;
+          const list = box.querySelector('.col-bullets-list');
+          const itemCount = list ? list.children.length : 1;
+          bulletAnchor.style.marginBottom = '0px';
+          box.style.marginBottom = '0px';
+          box.style.paddingTop = '4px';
+          box.style.paddingBottom = '4px';
+          if (list) list.style.gap = '2px';
+          const minH = bulletAnchor.offsetHeight || 0;
+          if (minH <= 0) return false;
+          const targetTotal = targetLines * lineHeight;
+          if (targetTotal < minH + 4) return false;
+          const extra = targetTotal - minH;
+          const desiredMB = Math.min(8.5, Math.max(4.5, extra * 0.35));
+          const innerBudget = Math.max(0, extra - desiredMB);
+          let gapExtra = 0;
+          if (list && itemCount > 1 && innerBudget > 6) {
+            const perGap = Math.min(6, Math.floor((innerBudget * 0.35) / (itemCount - 1) * 2) / 2);
+            list.style.gap = `${(2 + perGap).toFixed(1)}px`;
+            gapExtra = perGap * (itemCount - 1);
+          }
+          const padEach = Math.min(16, Math.max(0, (innerBudget - gapExtra) / 2));
+          box.style.paddingTop = `${(4 + padEach).toFixed(2)}px`;
+          box.style.paddingBottom = `${(4 + padEach).toFixed(2)}px`;
+          const actualH = bulletAnchor.offsetHeight || minH;
+          const exactMB = Math.max(4, Math.min(9.5, targetTotal - actualH));
+          bulletAnchor.style.marginBottom = `${exactMB.toFixed(2)}px`;
+          return true;
+        };
+
+        if (bulletAnchor) {
+          const box = bulletAnchor.querySelector('.col-bullets-block');
+          if (box) {
+            box.style.paddingTop = '4px';
+            box.style.paddingBottom = '4px';
+            const list = box.querySelector('.col-bullets-list');
+            if (list) list.style.gap = '2px';
+          }
+          bulletAnchor.style.marginBottom = '0px';
+          const minH = bulletAnchor.offsetHeight || 0;
+          bulletMinLines = Math.max(1, Math.ceil((minH + 4.5) / lineHeight - 0.02));
+          snapSpanBulletBox(bulletMinLines);
+        }
+
+        // Measure every column's bottom across all zones relative to grid top
+        const measureAllZones = () => {
+          const gR = grid.getBoundingClientRect();
+          const scaleX = (grid.offsetWidth > 0 && gR.width > 0) ? (gR.width / grid.offsetWidth) : 1;
+          const scaleY = (grid.offsetHeight > 0 && gR.height > 0) ? (gR.height / grid.offsetHeight) : scaleX;
+          const allBottoms = [];
+          const zoneBottoms = [];
+          const zoneLastWidths = [];
+          const zoneColWidths = [];
+
+          zones.forEach((z, zi) => {
+            const fl = flows[zi];
+            const zc = zoneCols[zi];
+            const fR = fl.getBoundingClientRect();
+            const fW = fl.offsetWidth || (fR.width / scaleX);
+            const zColW = (fW - (zc - 1) * gutter) / zc;
+            const zStride = zColW + gutter;
+            zoneColWidths.push(zColW);
+
+            const bArr = new Array(zc).fill(0);
+            const lL = new Array(zc).fill(Infinity);
+            const lR = new Array(zc).fill(0);
+            fl.querySelectorAll('.story-paragraph').forEach(p => {
+              const rg = document.createRange();
+              rg.selectNodeContents(p);
+              Array.from(rg.getClientRects()).forEach(r => {
+                if (r.width <= 1 || r.height <= 3) return;
+                const xInFlow = (r.left - fR.left) / scaleX;
+                const rInFlow = (r.right - fR.left) / scaleX;
+                const bRelGrid = (r.bottom - gR.top) / scaleY;
+                let ci = Math.floor((xInFlow + gutter * 0.5) / zStride);
+                ci = Math.max(0, Math.min(zc - 1, ci));
+                if (bRelGrid > bArr[ci] + 4) {
+                  bArr[ci] = bRelGrid;
+                  lL[ci] = xInFlow;
+                  lR[ci] = rInFlow;
+                } else if (Math.abs(bRelGrid - bArr[ci]) <= 4) {
+                  if (bRelGrid > bArr[ci]) bArr[ci] = bRelGrid;
+                  if (xInFlow < lL[ci]) lL[ci] = xInFlow;
+                  if (rInFlow > lR[ci]) lR[ci] = rInFlow;
+                }
+              });
+            });
+            zoneBottoms.push(bArr);
+            bArr.forEach(v => allBottoms.push(v));
+            const lastCi = zc - 1;
+            const lw = (bArr[lastCi] > 0 && lR[lastCi] > lL[lastCi]) ? (lR[lastCi] - lL[lastCi]) : 0;
+            zoneLastWidths.push(zColW > 0 ? lw / zColW : 1);
+          });
+
+          const allFilled = allBottoms.every(v => v > 0);
+          const diff = allFilled ? (Math.max(...allBottoms) - Math.min(...allBottoms)) : 999;
+          return { allBottoms, zoneBottoms, zoneLastWidths, zoneColWidths, allFilled, diff, gR, scaleX, scaleY };
+        };
+
+        const setZoneWords = (zi, slice, isFirst, isLast, wsStr, naturalLastLine = false) => {
+          const fl = flows[zi];
+          if (zi === 0) {
+            Array.from(fl.children).forEach(ch => { if (!z0KeepSet.has(ch)) ch.remove(); });
+            fl.insertAdjacentHTML('beforeend', formatBroadsheetColWordsHTML(sec, slice, isFirst, isLast));
+          } else {
+            fl.innerHTML = formatBroadsheetColWordsHTML(sec, slice, isFirst, isLast);
+          }
+          fl.querySelectorAll('.story-paragraph').forEach(p => {
+            p.style.wordSpacing = wsStr;
+            if (naturalLastLine) p.style.setProperty('text-align-last', 'left', 'important');
+            else p.style.removeProperty('text-align-last');
+          });
+        };
+
+        // Pure CSS Flexbox 100% edge-to-edge last-line row for the end of any non-final zone
+        const justifyZoneLastLine = (zi) => {
+          const fl = flows[zi];
+          const paras = fl.querySelectorAll(':scope > .story-paragraph');
+          const p = paras.length ? paras[paras.length - 1] : null;
+          if (!p) return;
+          let textNode = null;
+          for (let i = p.childNodes.length - 1; i >= 0; i--) {
+            const n = p.childNodes[i];
+            if (n.nodeType === 3 && n.nodeValue && n.nodeValue.trim().length > 0) { textNode = n; break; }
+          }
+          if (!textNode) return;
+          const mBefore = measureAllZones();
+          const zc = zoneCols[zi];
+          const beforeB = mBefore.zoneBottoms[zi][zc - 1] || 0;
+          if (beforeB <= 0) return;
+          if (!p.classList.contains('story-cont-col') && mBefore.zoneLastWidths[zi] < 0.65) return;
+
+          const text = textNode.nodeValue;
+          const wordMatches = [];
+          const re = /\S+/g;
+          let m;
+          while ((m = re.exec(text)) !== null) wordMatches.push({ start: m.index, end: m.index + m[0].length });
+          if (wordMatches.length < 2) return;
+
+          const rg = document.createRange();
+          const lastW = wordMatches[wordMatches.length - 1];
+          rg.setStart(textNode, lastW.start);
+          rg.setEnd(textNode, lastW.end);
+          const endRects = rg.getClientRects();
+          if (!endRects.length) return;
+          const lwr = endRects[endRects.length - 1];
+          const lastMidY = ((lwr.top + lwr.bottom) * 0.5 - mBefore.gR.top) / mBefore.scaleY;
+          const yTol = Math.max(6.5, lineHeight * 0.55);
+
+          let firstIdx = wordMatches.length - 1;
+          for (let wi = wordMatches.length - 1; wi >= 0; wi--) {
+            const wm = wordMatches[wi];
+            rg.setStart(textNode, wm.start);
+            rg.setEnd(textNode, wm.end);
+            const rects = rg.getClientRects();
+            if (!rects.length) continue;
+            const r = rects[rects.length - 1];
+            const rMidY = ((r.top + r.bottom) * 0.5 - mBefore.gR.top) / mBefore.scaleY;
+            if (Math.abs(rMidY - lastMidY) <= yTol) firstIdx = wi;
+            else break;
+          }
+
+          const lineStart = wordMatches[firstIdx].start;
+          const prefixText = text.slice(0, lineStart).trimEnd();
+          const lastLineWords = text.slice(lineStart).trim().split(/\s+/).filter(Boolean);
+          if (lastLineWords.length < 2 || !prefixText) return;
+
+          const savedVal = textNode.nodeValue;
+          textNode.nodeValue = prefixText;
+          const safeLineH = Math.max(10, lineHeight - 0.6).toFixed(2);
+          const rowP = document.createElement('p');
+          rowP.className = 'story-paragraph cont-last-line-p';
+          rowP.style.cssText = p.style.cssText;
+          rowP.style.wordSpacing = '';
+          rowP.style.setProperty('height', `${safeLineH}px`, 'important');
+          rowP.style.setProperty('line-height', `${safeLineH}px`, 'important');
+          rowP.style.setProperty('max-height', `${safeLineH}px`, 'important');
+          lastLineWords.forEach(w => {
+            const s = document.createElement('span');
+            s.textContent = w;
+            rowP.appendChild(s);
+          });
+          p.insertAdjacentElement('afterend', rowP);
+
+          const mAfter = measureAllZones();
+          const afterB = mAfter.zoneBottoms[zi][zc - 1] || 0;
+          if (afterB > beforeB + 6.5) {
+            rowP.remove();
+            textNode.nodeValue = savedVal;
+            p.classList.add('force-justify-after');
+          }
+        };
+
+        const sameLineTol = 5.5;
+        const avg = (arr) => arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length);
+
+        // ---- 2-ZONE GRID (1-2, 3-4, 1-2-3, 2-3-4, or 2-3 in 3-Col) ----
+        if (zones.length === 2) {
+          const apply2 = (s, wsPx, naturalLast = true) => {
+            const wsStr = Math.abs(wsPx) > 0.01 ? `${wsPx.toFixed(2)}px` : '';
+            setZoneWords(0, words.slice(0, s), true, false, wsStr, naturalLast);
+            setZoneWords(1, words.slice(s), false, true, wsStr, false);
+          };
+
+          const search2 = (targetLines, wsPx) => {
+            let lo = 1, hi = N - 1, s0 = Math.floor(N / 2);
+            while (lo <= hi) {
+              const mid = (lo + hi) >> 1;
+              apply2(mid, wsPx, true);
+              const m = measureAllZones();
+              const g = avg(m.zoneBottoms[0]) - avg(m.zoneBottoms[1]);
+              if (g <= 1.5) { s0 = mid; lo = mid + 1; } else { hi = mid - 1; }
+            }
+            const winStart = Math.max(1, s0 - 14);
+            const winEnd = Math.min(N - 1, s0 + 14);
+            let best = null;
+            for (let s = winStart; s <= winEnd; s++) {
+              apply2(s, wsPx, true);
+              const m = measureAllZones();
+              const alignErr = m.diff <= sameLineTol ? 0 : m.diff;
+              const lastFill = m.zoneLastWidths[0];
+              const isFull = lastFill >= 0.78 || words[s - 1].isParaEnd;
+              const linePen = isFull ? 0 : (lastFill < 0.55 ? 30000 : 3000);
+              const score = m.allFilled
+                ? (alignErr * 10000 + linePen + m.diff * 10 + Math.abs(targetLines - bulletMinLines) * 20 + Math.abs(wsPx) * 40)
+                : (1e6 + m.diff);
+              if (!best || score < best.score - 0.1) {
+                best = { s, targetLines, wsPx, diff: m.diff, valid: m.allFilled, isFull, score };
+              }
+            }
+            return best;
+          };
+
+          let overall = null;
+          for (const off of [0, 1]) {
+            const tl = bulletMinLines + off;
+            snapSpanBulletBox(tl);
+            const cand = search2(tl, 0);
+            if (cand && (!overall || cand.score < overall.score)) overall = cand;
+            if (cand && cand.valid && cand.diff <= sameLineTol && cand.isFull) break;
+          }
+          if (!overall || !overall.valid || overall.diff > sameLineTol || !overall.isFull) {
+            outer2:
+            for (const ws of [-0.4, 0.4, -0.8, 0.8, -1.2, 1.2]) {
+              for (const off of [0, 1]) {
+                const tl = bulletMinLines + off;
+                snapSpanBulletBox(tl);
+                const cand = search2(tl, ws);
+                if (cand && (!overall || cand.score < overall.score)) overall = cand;
+                if (cand && cand.valid && cand.diff <= sameLineTol && cand.isFull) break outer2;
+              }
+            }
+          }
+          if (overall) {
+            snapSpanBulletBox(overall.targetLines);
+            apply2(overall.s, overall.wsPx || 0, false);
+            justifyZoneLastLine(0);
+          }
+          return;
+        }
+
+        // ---- 3-ZONE GRID (2-3 in 4-Col: Pre Col 1 | Span Col 2-3 | Post Col 4) ----
+        if (zones.length === 3) {
+          const apply3 = (s1, s2, wsPx, naturalLast = true) => {
+            const wsStr = Math.abs(wsPx) > 0.01 ? `${wsPx.toFixed(2)}px` : '';
+            setZoneWords(0, words.slice(0, s1), true, false, wsStr, naturalLast);
+            setZoneWords(1, words.slice(s1, s2), false, false, wsStr, naturalLast);
+            setZoneWords(2, words.slice(s2), false, true, wsStr, false);
+          };
+
+          const solve3 = (targetLines, wsPx) => {
+            let s1 = Math.max(2, Math.floor(N * 0.25));
+            let s2 = Math.max(s1 + 2, Math.floor(N * 0.72));
+            for (let iter = 0; iter < 4; iter++) {
+              let lo2 = s1 + 1, hi2 = N - 1, b2 = s2;
+              while (lo2 <= hi2) {
+                const mid = (lo2 + hi2) >> 1;
+                apply3(s1, mid, wsPx, true);
+                const m = measureAllZones();
+                if (avg(m.zoneBottoms[1]) - avg(m.zoneBottoms[2]) <= 1.5) { b2 = mid; lo2 = mid + 1; } else { hi2 = mid - 1; }
+              }
+              s2 = Math.min(N - 1, Math.max(s1 + 1, b2));
+
+              let lo1 = 1, hi1 = s2 - 1, b1 = s1;
+              while (lo1 <= hi1) {
+                const mid = (lo1 + hi1) >> 1;
+                apply3(mid, s2, wsPx, true);
+                const m = measureAllZones();
+                const postAvg = (avg(m.zoneBottoms[1]) + avg(m.zoneBottoms[2])) / 2;
+                if (avg(m.zoneBottoms[0]) - postAvg <= 1.5) { b1 = mid; lo1 = mid + 1; } else { hi1 = mid - 1; }
+              }
+              s1 = Math.max(1, Math.min(s2 - 1, b1));
+            }
+            let best = null;
+            for (let d1 = -6; d1 <= 6; d1++) {
+              for (let d2 = -6; d2 <= 6; d2++) {
+                const c1 = s1 + d1, c2 = s2 + d2;
+                if (c1 < 1 || c2 <= c1 || c2 >= N) continue;
+                apply3(c1, c2, wsPx, true);
+                const m = measureAllZones();
+                const alignErr = m.diff <= sameLineTol ? 0 : m.diff;
+                const full0 = m.zoneLastWidths[0] >= 0.78 || words[c1 - 1].isParaEnd;
+                const full1 = m.zoneLastWidths[1] >= 0.78 || words[c2 - 1].isParaEnd;
+                const isFull = full0 && full1;
+                const pen0 = full0 ? 0 : (m.zoneLastWidths[0] < 0.55 ? 30000 : 3000);
+                const pen1 = full1 ? 0 : (m.zoneLastWidths[1] < 0.55 ? 30000 : 3000);
+                const score = m.allFilled
+                  ? (alignErr * 10000 + pen0 + pen1 + m.diff * 10 + Math.abs(targetLines - bulletMinLines) * 20 + Math.abs(wsPx) * 40)
+                  : (1e6 + m.diff);
+                if (!best || score < best.score - 0.1) {
+                  best = { s1: c1, s2: c2, targetLines, wsPx, diff: m.diff, valid: m.allFilled, isFull, score };
+                }
+              }
+            }
+            return best;
+          };
+
+          let overall = null;
+          outer3:
+          for (const ws of [0, -0.4, 0.4, -0.8, 0.8]) {
+            for (const off of [0, 1]) {
+              const tl = bulletMinLines + off;
+              snapSpanBulletBox(tl);
+              const cand = solve3(tl, ws);
+              if (cand && (!overall || cand.score < overall.score)) overall = cand;
+              if (cand && cand.valid && cand.diff <= sameLineTol && cand.isFull) break outer3;
+            }
+          }
+          if (overall) {
+            snapSpanBulletBox(overall.targetLines);
+            apply3(overall.s1, overall.s2, overall.wsPx || 0, false);
+            justifyZoneLastLine(0);
+            justifyZoneLastLine(1);
+          }
+        }
+      });
+    }
+
     // DYNAMIC BALANCER: Enforces strict equal bottom baseline across all multi-column newspaper layouts
     function balanceAllMultiColumnSections(rootEl = document) {
       if (!rootEl) return;
@@ -6934,6 +7410,7 @@
       );
 
       multiColContainers.forEach(container => {
+        if (container.classList.contains('bs-span-grid') || container.closest('.bs-span-grid')) return;
         const compStyle = window.getComputedStyle(container);
         let colCount = parseInt(compStyle.columnCount) || 0;
         if (!colCount) {
@@ -7140,7 +7617,10 @@
         }
       });
 
-      // 2. Grid-based columns (.broadsheet-columns-grid) if present
+      // 2. Multi-Column Spanning Bullet Grids (.bs-span-grid for 1-2, 2-3, 3-4, 1-2-3, 2-3-4)
+      balanceSpanBulletGrids(rootEl);
+
+      // 3. Grid-based columns (.broadsheet-columns-grid) if present
       const grids = rootEl.querySelectorAll('.broadsheet-columns-grid');
       grids.forEach(grid => {
         const cols = Array.from(grid.querySelectorAll('.broadsheet-col'));
@@ -7961,13 +8441,23 @@
         if (val == 3 && (!sec.bodyCols || sec.bodyCols < 3)) sec.bodyCols = 3;
         if (val == 4 && (!sec.bodyCols || sec.bodyCols < 4)) sec.bodyCols = 4;
       } else if (field === 'bulletCol') {
-        if (val == 2 && (!sec.bodyCols || sec.bodyCols < 2)) sec.bodyCols = 2;
-        if (val == 3 && (!sec.bodyCols || sec.bodyCols < 3)) sec.bodyCols = 3;
-        if (val == 4 && (!sec.bodyCols || sec.bodyCols < 4)) sec.bodyCols = 4;
+        const sp = typeof parseBulletSpanRange === 'function' ? parseBulletSpanRange(val) : null;
+        if (sp) {
+          if (!sec.bodyCols || sec.bodyCols < sp.end) sec.bodyCols = sp.end;
+        } else {
+          if (val == 2 && (!sec.bodyCols || sec.bodyCols < 2)) sec.bodyCols = 2;
+          if (val == 3 && (!sec.bodyCols || sec.bodyCols < 3)) sec.bodyCols = 3;
+          if (val == 4 && (!sec.bodyCols || sec.bodyCols < 4)) sec.bodyCols = 4;
+        }
+        if (typeof broadsheetSplitCache !== 'undefined') broadsheetSplitCache.clear();
       } else if (field === 'bodyCols') {
         const newCols = Math.max(1, Math.min(4, parseInt(val, 10) || 1));
         sec.bodyCols = newCols;
-        if (sec.bulletCol && sec.bulletCol !== 'top' && Number(sec.bulletCol) > newCols) sec.bulletCol = newCols;
+        if (sec.bulletCol && sec.bulletCol !== 'top') {
+          const sp = typeof parseBulletSpanRange === 'function' ? parseBulletSpanRange(sec.bulletCol) : null;
+          if (sp && sp.end > newCols) sec.bulletCol = 'top';
+          else if (!sp && Number(sec.bulletCol) > newCols) sec.bulletCol = newCols;
+        }
         if (sec.imageCol && Number(sec.imageCol) > newCols) sec.imageCol = newCols;
         if (sec.layout === 'col4-top' && newCols < 4) sec.layout = `col${newCols}-top`;
         if (sec.layout === 'col3-top' && newCols < 3) sec.layout = newCols === 2 ? 'col2-top' : 'col1-top';
@@ -8206,7 +8696,6 @@
           <div class="flex items-center gap-2">
             <button type="button" onclick="closeSectionModalPopup()" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700 transition cursor-pointer">
               ✕ बंद करें
-            </button>
             <button type="button" onclick="closeSectionModalPopup()" class="px-4 py-1.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-md shadow-blue-600/30 transition flex items-center gap-1.5 cursor-pointer">
               <i class="fa-solid fa-check"></i>
               <span>सेव और डन (Done)</span>
@@ -8524,6 +9013,7 @@
             <div class="flex items-center justify-between gap-1 pt-1">
               <div class="flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5">
                 ${['left', 'center', 'right'].map(a => `
+            </button>
                   <button type="button" onclick="updateModalSectionField('topLineAlign', '${a}', true)" class="px-2.5 py-1 rounded text-[10.5px] font-bold ${(sec.topLineAlign || 'left') === a ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-white'}">
                     ${a === 'left' ? '⬅️ Left' : a === 'center' ? '↔️ Center' : '➡️ Right'}
                   </button>
@@ -8992,9 +9482,9 @@
             </span>
           </div>
 
-          <!-- Bullet Placement / Column Selector (Top Full, Col 1, Col 2, Col 3, Col 4) -->
-          <div>
-            <label class="text-slate-400 text-[10px] block mb-1 font-semibold">बुलेट पोजीशन (कॉलम / पैरा चुनें):</label>
+          <!-- Bullet Placement / Column Selector (Single Col + Multi-Column Spans) -->
+          <div class="space-y-1.5">
+            <label class="text-slate-400 text-[10px] block font-semibold">बुलेट पोजीशन (कॉलम / पैरा चुनें):</label>
             <div class="grid grid-cols-5 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
               ${[
           { id: 'top', label: 'Top Full' },
@@ -9007,6 +9497,16 @@
                   ${opt.label}
                 </button>
               `).join('')}
+            </div>
+            <div>
+              <span class="text-[9.5px] text-purple-300/80 block mb-1 font-semibold">मल्टी-कॉलम स्पैन (2 या 3 कॉलम पर एक साथ):</span>
+              <div class="grid grid-cols-5 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+                ${['1-2', '2-3', '3-4', '1-2-3', '2-3-4'].map(spanId => `
+                  <button type="button" onclick="updateModalSectionField('bulletCol', '${spanId}', true)" class="py-1 rounded text-[10px] font-bold transition ${String(curBulletCol) === spanId ? 'bg-purple-600 text-white shadow ring-1 ring-purple-400' : 'text-slate-400 hover:text-white hover:bg-slate-900'}">
+                    ${spanId}
+                  </button>
+                `).join('')}
+              </div>
             </div>
           </div>
 
