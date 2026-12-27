@@ -4716,6 +4716,15 @@
           sec.layout = `col${val}-top`;
           if (val == 2 && (!sec.bodyCols || sec.bodyCols < 2)) sec.bodyCols = 2;
           if (val == 3 && (!sec.bodyCols || sec.bodyCols < 3)) sec.bodyCols = 3;
+        } else if (field === 'bodyCols') {
+          const newCols = Math.max(1, parseInt(val, 10) || 1);
+          sec.bodyCols = newCols;
+          if (typeof sec.bulletCol === 'number' && sec.bulletCol > newCols) sec.bulletCol = newCols;
+          else if (sec.bulletCol && sec.bulletCol !== 'top' && Number(sec.bulletCol) > newCols) sec.bulletCol = newCols;
+          if (sec.imageCol && Number(sec.imageCol) > newCols) sec.imageCol = newCols;
+          if (sec.layout === 'col3-top' && newCols < 3) sec.layout = newCols === 2 ? 'col2-top' : 'col1-top';
+          if (sec.layout === 'col2-top' && newCols < 2) sec.layout = 'col1-top';
+          if (typeof broadsheetSplitCache !== 'undefined') broadsheetSplitCache.clear();
         }
 
         // If tag is updated, update the accordion header label text directly without destroying inputs
@@ -6641,15 +6650,17 @@
 
     // NATIVE BROADSHEET MULTI-COLUMN, PHOTO & PER-COLUMN BULLET RENDERER
     function renderSectionStoryAndPhotosHTML(sec, isModal = false) {
+      const hasBullets = Boolean(sec && sec.bullets && sec.bullets.trim());
+      const bulletCol = sec.bulletCol || 'top';
+      const isColTopLayout = sec.layout === 'col1-top' || sec.layout === 'col2-top' || sec.layout === 'col3-top';
+
       let effectiveCols = Math.max(1, (sec.bodyCols || ((sec.colSpan || 6) >= 7 ? 3 : ((sec.colSpan || 6) >= 4 ? 2 : 1))));
-      if (sec.image3 || sec.layout === 'col3-top' || sec.imageCol == 3 || sec.bulletCol == 3) {
+      if (sec.image3 || sec.layout === 'col3-top' || (isColTopLayout && sec.imageCol == 3) || (hasBullets && bulletCol == 3)) {
         effectiveCols = Math.max(effectiveCols, 3);
-      } else if (sec.image2 || sec.layout === 'col2-top' || sec.imageCol == 2 || sec.bulletCol == 2) {
+      } else if (sec.image2 || sec.layout === 'col2-top' || (isColTopLayout && sec.imageCol == 2) || (hasBullets && bulletCol == 2)) {
         effectiveCols = Math.max(effectiveCols, 2);
       }
       const colsClass = effectiveCols == 2 ? 'broadsheet-cols-2' : (effectiveCols >= 3 ? 'broadsheet-cols-3' : 'broadsheet-cols-1');
-      const hasBullets = Boolean(sec && sec.bullets && sec.bullets.trim());
-      const bulletCol = sec.bulletCol || 'top';
       const topFullBulletsHTML = (hasBullets && bulletCol === 'top') ? renderBulletsHTML(sec, false, false, isModal) : '';
       const col1BulletsHTML = (hasBullets && (bulletCol == 1 || (effectiveCols === 1 && bulletCol !== 'top'))) ? renderBulletsHTML(sec, true, false, isModal) : '';
       const col2BulletsHTML = (hasBullets && bulletCol == 2 && effectiveCols >= 2) ? renderBulletsHTML(sec, true, false, isModal) : '';
@@ -7867,6 +7878,14 @@
       } else if (field === 'bulletCol') {
         if (val == 2 && (!sec.bodyCols || sec.bodyCols < 2)) sec.bodyCols = 2;
         if (val == 3 && (!sec.bodyCols || sec.bodyCols < 3)) sec.bodyCols = 3;
+      } else if (field === 'bodyCols') {
+        const newCols = Math.max(1, parseInt(val, 10) || 1);
+        sec.bodyCols = newCols;
+        if (sec.bulletCol && sec.bulletCol !== 'top' && Number(sec.bulletCol) > newCols) sec.bulletCol = newCols;
+        if (sec.imageCol && Number(sec.imageCol) > newCols) sec.imageCol = newCols;
+        if (sec.layout === 'col3-top' && newCols < 3) sec.layout = newCols === 2 ? 'col2-top' : 'col1-top';
+        if (sec.layout === 'col2-top' && newCols < 2) sec.layout = 'col1-top';
+        if (typeof broadsheetSplitCache !== 'undefined') broadsheetSplitCache.clear();
       }
 
       // Check if user is typing in an input or textarea
