@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 
 /* ─────────────────────────────────────────────
@@ -31,6 +31,8 @@ function PressCraftStudioContent() {
 
   // ── Impersonation exit ──
   const [exiting, setExiting] = useState(false);
+  // Fresh cache-buster per page load so Hostinger CDN / Chrome iframe cache never serves stale /index.html
+  const iframeBustRef = useRef<number>(Date.now());
 
   // ─────── Init: device ID + auth check ───────
   useEffect(() => {
@@ -204,7 +206,7 @@ function PressCraftStudioContent() {
         )}
         <iframe
           key={currentUser.id || currentUser.username || 'studio'}
-          src={`/index.html?uid=${encodeURIComponent(currentUser.id || currentUser.username || '')}&v=20261227i`}
+          src={`/index.html?uid=${encodeURIComponent(currentUser.id || currentUser.username || '')}&v=${iframeBustRef.current}`}
           style={{ width: '100vw', flex: 1, border: 'none', margin: 0, padding: 0, display: 'block' }}
           title="PressCraft Broadsheet Publishing Studio"
         />
