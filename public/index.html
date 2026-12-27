@@ -6154,6 +6154,9 @@
         rowP.className = 'story-paragraph cont-last-line-p';
         rowP.style.cssText = p.style.cssText;
         rowP.style.wordSpacing = '';
+        rowP.style.height = `${lineHeight.toFixed(2)}px`;
+        rowP.style.lineHeight = `${lineHeight.toFixed(2)}px`;
+        rowP.style.overflow = 'visible';
         lastLineWords.forEach(w => {
           const s = document.createElement('span');
           s.textContent = w;
@@ -6165,7 +6168,7 @@
         const afterMeas = getColBottoms();
         const afterAnchorIdx = getAnchorColIdx(anchorEl, afterMeas.colR, afterMeas.scaleX);
         const afterBottom = afterMeas.bottoms[targetColIdx] || 0;
-        if (afterAnchorIdx !== targetColIdx + 1 || afterBottom > beforeBottom + 4.5) {
+        if (afterAnchorIdx !== targetColIdx + 1 || afterBottom > beforeBottom + 6.5) {
           rowP.remove();
           textNode.nodeValue = savedNodeVal;
         }
